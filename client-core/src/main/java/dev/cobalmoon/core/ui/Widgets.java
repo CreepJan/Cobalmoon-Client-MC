@@ -495,15 +495,15 @@ public final class Widgets {
             return true;
         }
 
-        /** Editing keys (GLFW codes): backspace deletes, enter/escape finish. */
+        /** Editing keys (InputConstants codes): backspace deletes, enter/escape finish. */
         public static boolean key(int key) {
             if (focused == null) return false;
             switch (key) {
-                case 259 -> {
+                case com.mojang.blaze3d.platform.InputConstants.KEY_BACKSPACE -> {
                     String v = focused.setting.get();
                     if (!v.isEmpty()) focused.setting.set(v.substring(0, v.offsetByCodePoints(v.length(), -1)));
                 }
-                case 257, 335, 256 -> focused = null;
+                case com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER, com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE -> focused = null;
                 default -> { }
             }
             return true;

@@ -36,12 +36,12 @@ public final class EditorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
-        return editor.mouseClicked(e.x(), e.y(), e.button(), (e.modifiers() & SHIFT) != 0);
+        return editor.mouseClicked(e.x(), e.y(), dev.cobalmoon.core.input.Buttons.normalize(e.button()), (e.modifiers() & SHIFT) != 0);
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent e) {
-        return editor.mouseReleased(e.x(), e.y(), e.button());
+        return editor.mouseReleased(e.x(), e.y(), dev.cobalmoon.core.input.Buttons.normalize(e.button()));
     }
 
     @Override

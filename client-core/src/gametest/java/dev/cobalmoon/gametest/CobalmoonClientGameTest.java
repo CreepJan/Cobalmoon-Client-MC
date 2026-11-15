@@ -25,7 +25,7 @@ import java.util.List;
  * Screenshots land in the run directory's {@code screenshots/} folder.
  */
 public final class CobalmoonClientGameTest implements FabricClientGameTest {
-    private static final int RIGHT_SHIFT = 344;
+    private static final int RIGHT_SHIFT = com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT;
 
     @Override
     public void runTest(ClientGameTestContext ctx) {
@@ -48,6 +48,13 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
 
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             ctx.waitTicks(40);
+            // Grabbing the mouse in a world runs KeyMapping.setAll(), which reads every bound key. The test
+            // window is never focused, so call it directly: an invalid key code (1.0.0 used GLFW codes on
+            // 26.x) must not crash. Also check Cobalmoon's keys carry this version's codes.
+            ctx.runOnClient(mc -> net.minecraft.client.KeyMapping.setAll());
+            String editorKey = ctx.computeOnClient(mc -> java.util.Arrays.stream(mc.options.keyMappings)
+                    .filter(k -> k.getName().equals("key.cobalmoon.editor")).findFirst().orElseThrow().saveString());
+            check(editorKey.equals("key.keyboard.right.shift"), "editor key is Right Shift, got " + editorKey);
             if (System.getProperty("cobalmoon.compat") != null) {
                 ctx.takeScreenshot("cobalmoon-compat-world");
             }
@@ -80,7 +87,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             });
             ctx.getInput().holdKey(o -> o.keyUp);
             for (int i = 0; i < 6; i++) {
-                ctx.getInput().pressMouse(0);
+                ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
                 ctx.waitTick();
             }
             ctx.waitTicks(2);
@@ -151,7 +158,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             int colourAfter = ctx.computeOnClient(mc -> fps.layout().textColor);
             check(colourAfter != colourBefore && ((colourAfter >> 16) & 0xFF) < 0x40 && (colourAfter & 0xFF) > 0xC0,
                     "wheel picked a cyan colour: " + Integer.toHexString(colourAfter));
-            ctx.runOnClient(mc -> Platform.currentEditor().keyPressed(256, false)); // Esc closes the picker only
+            ctx.runOnClient(mc -> Platform.currentEditor().keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, false)); // Esc closes the picker only
             check(ctx.computeOnClient(mc -> Platform.currentEditor() != null && Platform.currentEditor().picker() == null),
                     "Esc closes the picker but not the editor");
             ctx.takeScreenshot("cobalmoon-editor-selected");
@@ -207,7 +214,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         ctx.runOnClient(mc -> Cobalmoon.api().events().subscribe(dev.cobalmoon.api.event.Events.Attack.class, attacks::add));
         ctx.takeScreenshot("cobalmoon-before-attack");
         for (int i = 0; i < 3 && attacks.isEmpty(); i++) {
-            ctx.getInput().holdMouseFor(0, 3);
+            ctx.getInput().holdMouseFor(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 3);
             ctx.waitTicks(15); // let the weapon recharge and the hurt animation start
         }
         int clickAttacks = attacks.size();
@@ -235,11 +242,11 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         ctx.takeScreenshot("cobalmoon-pvp-hud");
 
         // Zoom: hold C.
-        ctx.getInput().holdKey(67);
+        ctx.getInput().holdKey(com.mojang.blaze3d.platform.InputConstants.KEY_C);
         ctx.waitTicks(10);
         check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ZoomModule.isZooming()), "zoom active while C is held");
         ctx.takeScreenshot("cobalmoon-zoom");
-        ctx.getInput().releaseKey(67);
+        ctx.getInput().releaseKey(com.mojang.blaze3d.platform.InputConstants.KEY_C);
         ctx.waitTicks(5);
         check(!ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ZoomModule.isZooming()), "zoom ends on release");
 
@@ -342,7 +349,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         });
         ctx.waitTicks(3);
         ctx.takeScreenshot("cobalmoon-replay");
-        ctx.runOnClient(mc -> Platform.currentEditor().keyPressed(256, false));
+        ctx.runOnClient(mc -> Platform.currentEditor().keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, false));
         check(ctx.computeOnClient(mc -> Platform.currentEditor() != null && Platform.currentEditor().replay() == null),
                 "Esc closes the replay but not the editor");
 
@@ -389,7 +396,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         });
         ctx.waitTicks(65); // 3 s countdown
         for (int i = 0; i < 12; i++) {
-            ctx.getInput().pressMouse(0);
+            ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
             ctx.waitTicks(2);
         }
         ctx.waitTicks(90);

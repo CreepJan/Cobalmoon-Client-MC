@@ -22,6 +22,6 @@ abstract class MouseHandlerMixin {
     private void cobalmoon$onButton(long window, MouseButtonInfo info, int action, CallbackInfo ci) {
         if (action != GLFW_PRESS && action != GLFW_RELEASE) return;
         Cobalmoon.find().ifPresent(api -> api.events().post(
-                new Events.MouseButton(info.button(), action == GLFW_PRESS, System.nanoTime(), !Platform.isScreenOpen())));
+                new Events.MouseButton(dev.cobalmoon.core.input.Buttons.normalize(info.button()), action == GLFW_PRESS, System.nanoTime(), !Platform.isScreenOpen())));
     }
 }

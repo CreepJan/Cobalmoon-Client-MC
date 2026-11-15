@@ -43,8 +43,10 @@ import java.util.Set;
  * </ul>
  */
 public final class HudEditor {
-    private static final int GLFW_KEY_LEFT = 263, GLFW_KEY_RIGHT = 262, GLFW_KEY_UP = 265, GLFW_KEY_DOWN = 264,
-            GLFW_KEY_R = 82, GLFW_KEY_TAB = 258;
+    // Key codes differ per version (GLFW on 1.21.11, SDL scancodes on 26.x): always use InputConstants.
+    private static final int KEY_LEFT = com.mojang.blaze3d.platform.InputConstants.KEY_LEFT, KEY_RIGHT = com.mojang.blaze3d.platform.InputConstants.KEY_RIGHT,
+            KEY_UP = com.mojang.blaze3d.platform.InputConstants.KEY_UP, KEY_DOWN = com.mojang.blaze3d.platform.InputConstants.KEY_DOWN,
+            KEY_R = com.mojang.blaze3d.platform.InputConstants.KEY_R, KEY_TAB = com.mojang.blaze3d.platform.InputConstants.KEY_TAB;
     private boolean panelsVisible = true;
 
     private final ModuleManager modules;
@@ -606,23 +608,23 @@ public final class HudEditor {
     public boolean keyPressed(int key, boolean shift) {
         if (Widgets.TextField.key(key)) return true;
         if (replay != null) {
-            if (key == 256) replay = null; // Esc closes the replay, not the editor
+            if (key == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) replay = null; // Esc closes the replay, not the editor
             else replay.key(key);
             return true;
         }
-        if (picker != null && (key == 256 || key == 257)) { // Esc / Enter close the colour picker
+        if (picker != null && (key == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE || key == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN)) { // Esc / Enter close the colour picker
             picker = null;
             return true;
         }
-        if (key == GLFW_KEY_TAB) {
+        if (key == KEY_TAB) {
             panelsVisible = !panelsVisible;
             return true;
         }
         if (selected.isEmpty() || lastCanvas == null) return false;
         int step = shift ? 10 : 1;
-        int dx = key == GLFW_KEY_LEFT ? -step : key == GLFW_KEY_RIGHT ? step : 0;
-        int dy = key == GLFW_KEY_UP ? -step : key == GLFW_KEY_DOWN ? step : 0;
-        if (key == GLFW_KEY_R) {
+        int dx = key == KEY_LEFT ? -step : key == KEY_RIGHT ? step : 0;
+        int dy = key == KEY_UP ? -step : key == KEY_DOWN ? step : 0;
+        if (key == KEY_R) {
             selected.forEach(this::resetLayout);
             return true;
         }

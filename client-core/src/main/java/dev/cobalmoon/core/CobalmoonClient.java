@@ -44,9 +44,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Fabric client entrypoint of the Cobalmoon core. */
 public final class CobalmoonClient implements ClientModInitializer {
     public static final Logger LOG = LoggerFactory.getLogger("Cobalmoon");
-    private static final int GLFW_KEY_RIGHT_SHIFT = 344;
-    private static final int GLFW_KEY_C = 67;
-    private static final int GLFW_KEY_UNKNOWN = -1;
+    // Key codes come from InputConstants: GLFW codes on 1.21.11, SDL scancodes on 26.x.
 
     private static ConfigStore store;
     private static CombatTracker combat;
@@ -118,10 +116,11 @@ public final class CobalmoonClient implements ClientModInitializer {
             }
         }
 
-        zoom.bindKey(Platform.registerKey("key.cobalmoon.zoom", GLFW_KEY_C));
+        KeyMapping zoomKey = Platform.registerKey("key.cobalmoon.zoom", com.mojang.blaze3d.platform.InputConstants.KEY_C);
+        zoom.bindKey(zoomKey);
         List<KeyMapping> slotKeys = new ArrayList<>();
         for (GameplayModules.HotbarBinds.Kind k : GameplayModules.HotbarBinds.Kind.values()) {
-            slotKeys.add(Platform.registerKey(GameplayModules.HotbarBinds.keyName(k), GLFW_KEY_UNKNOWN));
+            slotKeys.add(Platform.registerKey(GameplayModules.HotbarBinds.keyName(k), com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
         }
         hotbar.bindKeys(slotKeys);
 
@@ -140,7 +139,7 @@ public final class CobalmoonClient implements ClientModInitializer {
             return true;
         });
 
-        KeyMapping editorKey = Platform.registerKey("key.cobalmoon.editor", GLFW_KEY_RIGHT_SHIFT);
+        KeyMapping editorKey = Platform.registerKey("key.cobalmoon.editor", com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             combat.tick(client);
             bus.post(Events.ClientTick.INSTANCE);
@@ -150,6 +149,10 @@ public final class CobalmoonClient implements ClientModInitializer {
             if (++ticks % 20 == 0) flushConfig();
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> flushConfig());
+        List<KeyMapping> ownKeys = new ArrayList<>(slotKeys);
+        ownKeys.add(editorKey);
+        ownKeys.add(zoomKey);
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> repairSdlKeys(client, ownKeys));
 
         if (!store.failedReads().isEmpty()) {
             LOG.warn("Could not read config {}; defaults used, broken files kept as .bak", store.failedReads());
@@ -158,6 +161,28 @@ public final class CobalmoonClient implements ClientModInitializer {
         AddonLoader.Result addons = AddonLoader.run(loader, api);
         LOG.info("Cobalmoon ready: {} modules, {} addon(s) initialised, {} failed",
                 modules.all().size(), addons.loaded(), addons.failed());
+    }
+
+    /**
+     * Cobalmoon 1.0.0 registered its keys with GLFW codes on every version, but 26.x uses SDL scancodes:
+     * there "unbound" (-1) crashed {@code KeyMapping.setAll} when entering a world, Right Shift (344) was no
+     * key and C (67) became F10. Those values are already saved in options.txt, so on SDL versions reset
+     * Cobalmoon's own keys to their (now correct) defaults once.
+     */
+    private static void repairSdlKeys(net.minecraft.client.Minecraft client, List<KeyMapping> keys) {
+        if (com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT == 344) return; // GLFW codes: nothing to repair
+        java.util.Map<String, Object> done = new java.util.LinkedHashMap<>(store.read("migrations"));
+        if (Boolean.TRUE.equals(done.get("sdl_keys"))) return;
+        for (KeyMapping k : keys) k.setKey(k.getDefaultKey());
+        KeyMapping.resetMapping();
+        client.options.save();
+        done.put("sdl_keys", true);
+        try {
+            store.write("migrations", done);
+        } catch (IOException e) {
+            LOG.warn("Could not record the key repair; it will run again next start", e);
+        }
+        LOG.info("Reset Cobalmoon key bindings to their defaults (1.0.0 saved GLFW codes on an SDL version)");
     }
 
     private static void reportHudError(HudElement e, Throwable t) {

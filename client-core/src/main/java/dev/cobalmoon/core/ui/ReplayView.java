@@ -251,8 +251,8 @@ public final class ReplayView {
     public boolean key(int key) {
         switch (key) {
             case 32 -> togglePlay();
-            case 263 -> switchTo(index - 1);
-            case 262 -> switchTo(index + 1);
+            case com.mojang.blaze3d.platform.InputConstants.KEY_LEFT -> switchTo(index - 1);
+            case com.mojang.blaze3d.platform.InputConstants.KEY_RIGHT -> switchTo(index + 1);
             default -> { return false; }
         }
         return true;
