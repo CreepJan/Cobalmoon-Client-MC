@@ -9,7 +9,7 @@ run/
 *.iml
 .vscode/
 # Launcher
-launcher/node_modules/
+node_modules/
 launcher/dist/
 launcher/src-tauri/target/
 launcher/src-tauri/gen/
@@ -21,3 +21,6 @@ Thumbs.db
 # Logs written by test/dev runs
 logs/
 *.log
+
+# graphify knowledge graph (local, regenerated with /graphify)
+graphify-out/

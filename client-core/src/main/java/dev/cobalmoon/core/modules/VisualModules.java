@@ -113,7 +113,7 @@ public final class VisualModules {
         static final SoundEvent CUSTOM = SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("cobalmoon", "hitsound.custom"));
 
         public Hitsounds() {
-            super("hitsounds", "cobalmoon.module.hitsounds", "cobalmoon.module.hitsounds.desc", Category.VISUAL);
+            super("hitsounds", "cobalmoon.module.hitsounds", "cobalmoon.module.hitsounds.desc", Category.COMBAT);
             on(Events.HitConfirmed.class, e -> {
                 if (playersOnly.get() && !e.targetIsPlayer()) return;
                 float p = pitch.get().floatValue() * (critPitch.get() && e.critical() ? 1.25f : 1f);

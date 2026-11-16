@@ -91,7 +91,7 @@ pub fn add_jar(inst: &Instance, paths: &Paths, src: &Path) -> Result<(String, Op
     Ok((target.file_name().unwrap().to_string_lossy().into_owned(), note))
 }
 
-/// Deletes a mod file, but only from the folder Cobalmoon manages for this instance.
+/// Removes a mod (to the profile trash), but only from the folder Cobalmoon manages for this instance.
 pub fn remove(inst: &Instance, paths: &Paths, file: &Path) -> Result<()> {
     let allowed = inst.mods_target(paths);
     let file_c = file.canonicalize().map_err(|_| Error::msg("mod file not found"))?;
@@ -99,7 +99,8 @@ pub fn remove(inst: &Instance, paths: &Paths, file: &Path) -> Result<()> {
     if file_c.parent() != Some(dir_c.as_path()) {
         return Err(Error::msg("Cobalmoon only removes mods it manages; this file belongs to your original installation."));
     }
-    std::fs::remove_file(file_c)?;
+    // Never deleted outright: the file goes to the profile trash and can be restored.
+    crate::profile::move_to_trash(paths, inst, &file_c, "mod")?;
     Ok(())
 }
 
@@ -135,6 +136,7 @@ pub fn import(det: &Detected, mc_override: Option<String>, copy: bool, paths: &P
         source: Some(ImportSource { kind: det.kind, path: det.game_dir.display().to_string() }),
         managed: copy,
         unsupported_loader: unsupported,
+        last_played: None,
     })
 }
 

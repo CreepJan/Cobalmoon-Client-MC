@@ -30,9 +30,11 @@ public final class EditorScreen extends Screen {
         editor.render(new VersionCanvas(g), mouseX, mouseY);
     }
 
-    /** No blur or dark overlay: the game stays visible so the HUD can be placed in context. */
+    /** The client menu sits on the softly blurred world; the layout view keeps the game sharp to place the HUD. */
     @Override
-    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {}
+    public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        if (editor.panelsVisible() && editor.replay() == null) extractBlurredBackground(g);
+    }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {

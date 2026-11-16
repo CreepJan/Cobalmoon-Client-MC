@@ -43,7 +43,7 @@ public final class GameplayModules {
         private boolean pending;
 
         public ToggleSprint() {
-            super("toggle_sprint", "cobalmoon.module.toggle_sprint", "cobalmoon.module.toggle_sprint.desc", Category.GAMEPLAY);
+            super("toggle_sprint", "cobalmoon.module.toggle_sprint", "cobalmoon.module.toggle_sprint.desc", Category.MOVEMENT);
             sprint.onChange(v -> apply());
             sneak.onChange(v -> apply());
             on(Events.ClientTick.class, e -> {

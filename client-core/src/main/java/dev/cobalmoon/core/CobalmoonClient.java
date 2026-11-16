@@ -91,6 +91,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         // Visual
         crosshair = modules.register(new CrosshairModule());
         ZoomModule zoom = modules.register(new ZoomModule());
+        modules.register(new dev.cobalmoon.core.modules.TitleScreenModule());
         modules.register(new HitColorModule());
         modules.register(new VisualModules.LowFire());
         modules.register(new VisualModules.LowShield());

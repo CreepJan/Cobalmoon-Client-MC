@@ -36,6 +36,8 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         });
         ctx.waitFor(mc -> reload.isDone(), 20 * 60);
 
+        titleScreenChecks(ctx);
+
         // Compatibility run (-Pcompat): every pinned third-party mod must actually be loaded.
         if (System.getProperty("cobalmoon.compat") != null) {
             List<String> loaded = checkCompatModsLoaded();
@@ -99,6 +101,41 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitFor(mc -> Platform.currentEditor() != null);
             ctx.waitTicks(10); // let the fade-in finish
             ctx.takeScreenshot("cobalmoon-editor");
+
+            // 3b. The glass client menu: contextual panel, sections, pending pages and search.
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                check(menu.page() == dev.cobalmoon.core.editor.ClientMenu.Page.MODULES, "menu opens on Modules");
+                check(menu.selectedModule() == null, "no settings panel until a module is selected");
+                menu.select(module("fps"));
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-module");
+            for (var pg : new dev.cobalmoon.core.editor.ClientMenu.Page[]{dev.cobalmoon.core.editor.ClientMenu.Page.HUD,
+                    dev.cobalmoon.core.editor.ClientMenu.Page.COMBAT, dev.cobalmoon.core.editor.ClientMenu.Page.ATMOSPHERE,
+                    dev.cobalmoon.core.editor.ClientMenu.Page.SETTINGS}) {
+                ctx.runOnClient(mc -> {
+                    Platform.currentEditor().menu().select(null);
+                    Platform.currentEditor().menu().setPage(pg);
+                });
+                ctx.waitTicks(8);
+                ctx.takeScreenshot("cobalmoon-menu-" + pg.name().toLowerCase(java.util.Locale.ROOT));
+            }
+            ctx.runOnClient(mc -> {
+                HudEditor ed = Platform.currentEditor();
+                ed.menu().setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                for (String ch : new String[]{"s", "p", "r", "i", "n", "t"}) ed.charTyped(ch);
+                check(ed.menu().searchText().equals("sprint"), "typing goes to the search box: " + ed.menu().searchText());
+            });
+            ctx.waitTicks(4);
+            ctx.takeScreenshot("cobalmoon-menu-search");
+            ctx.runOnClient(mc -> {
+                HudEditor ed = Platform.currentEditor();
+                check(ed.keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, false) && ed.menu().searchText().isEmpty(),
+                        "Esc clears the search without closing the menu");
+                ed.keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, false); // leaves search focus
+            });
+            check(ctx.computeOnClient(mc -> Platform.currentEditor() != null), "menu still open after clearing the search");
 
             // 4. Drag the FPS element to the middle of the screen through the editor's input handling.
             HudElement fps = module("fps").hudElements().get(0);
@@ -422,6 +459,38 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
     }
 
     /** Phase 6: example scripts need a grant, then run and draw; theme editor flags unreadable colours. */
+    /** The Cobalmoon title screen replaces the vanilla one; the player model turns towards the cursor. */
+    private static void titleScreenChecks(ClientGameTestContext ctx) {
+        ctx.waitFor(mc -> Platform.screen() instanceof net.minecraft.client.gui.screens.TitleScreen, 20 * 30);
+        String type = ctx.computeOnClient(mc -> Platform.screen().getClass().getSimpleName());
+        check(type.equals("CobalmoonTitleScreen"), "Cobalmoon title screen is shown, got " + type);
+        int buttons = ctx.computeOnClient(mc -> ((dev.cobalmoon.core.compat.CobalmoonTitleScreen) Platform.screen()).menu().buttonBounds().size());
+        check(buttons == 5, "title screen has 5 main buttons, got " + buttons);
+        double scale = ctx.computeOnClient(mc -> mc.getWindow().getGuiScale());
+        int guiW = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
+        int guiH = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight());
+        ctx.waitTicks(100); // let the Mojang loading overlay fade out
+        ctx.getInput().setCursorPos(guiW * 0.05 * scale, guiH * 0.1 * scale);
+        ctx.waitTicks(30);
+        ctx.takeScreenshot("cobalmoon-title-left");
+        ctx.getInput().setCursorPos(guiW * 0.95 * scale, guiH * 0.85 * scale);
+        ctx.waitTicks(30);
+        ctx.takeScreenshot("cobalmoon-title-right");
+
+        // The rest of the menus share the look: space background, cobalt buttons and sliders.
+        ctx.runOnClient(mc -> dev.cobalmoon.core.title.TitleMenu.perform(Platform.screen(), dev.cobalmoon.core.title.TitleMenu.Action.OPTIONS));
+        ctx.getInput().setCursorPos(guiW * 0.5 * scale, guiH * 0.18 * scale);
+        ctx.waitTicks(20);
+        ctx.takeScreenshot("cobalmoon-menu-options");
+        ctx.runOnClient(mc -> dev.cobalmoon.core.title.TitleMenu.perform(Platform.screen(), dev.cobalmoon.core.title.TitleMenu.Action.MULTIPLAYER));
+        ctx.waitTicks(20);
+        ctx.takeScreenshot("cobalmoon-menu-multiplayer");
+        ctx.runOnClient(mc -> Platform.setScreen(new net.minecraft.client.gui.screens.TitleScreen()));
+        ctx.waitTicks(5);
+        String back = ctx.computeOnClient(mc -> Platform.screen().getClass().getSimpleName());
+        check(back.equals("CobalmoonTitleScreen"), "back on the Cobalmoon title screen, got " + back);
+    }
+
     private static void phase6Checks(ClientGameTestContext ctx) {
         var script = (dev.cobalmoon.core.script.ScriptModule) module("script.session-timer");
         check(!ctx.computeOnClient(mc -> script.isEnabled()), "example script starts off");

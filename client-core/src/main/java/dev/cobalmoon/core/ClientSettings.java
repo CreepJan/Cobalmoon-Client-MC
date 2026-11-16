@@ -18,6 +18,7 @@ public final class ClientSettings {
     public final BooleanSetting reduceMotion = new BooleanSetting("reduce_motion", "cobalmoon.setting.client.reduce_motion", false);
     public final BooleanSetting snapping = new BooleanSetting("snapping", "cobalmoon.setting.client.snapping", true);
     public final BooleanSetting editorHints = new BooleanSetting("editor_hints", "cobalmoon.setting.client.editor_hints", true);
+    public final BooleanSetting menuSounds = new BooleanSetting("menu_sounds", "cobalmoon.setting.client.menu_sounds", true);
 
     private final ConfigStore store;
 
@@ -31,7 +32,7 @@ public final class ClientSettings {
     }
 
     public List<Setting<?>> all() {
-        return List.of(reduceMotion, snapping, editorHints);
+        return List.of(reduceMotion, snapping, editorHints, menuSounds);
     }
 
     private Map<String, Object> snapshot() {

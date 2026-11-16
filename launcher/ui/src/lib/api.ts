@@ -36,7 +36,51 @@ export interface Instance {
   source: { kind: SourceKind; path: string } | null;
   managed: boolean;
   unsupportedLoader: string | null;
+  /** Unix seconds of the last launch. */
+  lastPlayed?: number | null;
 }
+
+/** What Modrinth knows about an installed mod (from `mods_check`). */
+export interface ModStatus {
+  path: string;
+  projectId: string | null;
+  currentVersion: string | null;
+  update: string | null;
+  compatible: boolean | null;
+  note: string | null;
+}
+
+export interface PackEntry {
+  fileName: string;
+  path: string;
+  enabled: boolean;
+  folder: boolean;
+  size: number;
+  editable: boolean;
+}
+
+export interface ConfigFile {
+  path: string;
+  format: string;
+  size: number;
+  modified: number;
+}
+
+export interface BackupEntry {
+  id: string;
+  created: number;
+  size: number;
+}
+
+export interface TrashEntry {
+  id: string;
+  name: string;
+  kind: "mod" | "resourcepack";
+  originalDir: string;
+  deletedAt: number;
+}
+
+export type ProfileSummary = Record<"mods" | "modsEnabled" | "packs" | "packsEnabled" | "configs" | "trash", number>;
 
 export interface Detected {
   kind: SourceKind;
@@ -72,6 +116,26 @@ export interface SearchHit {
 export interface InstallReport {
   installed: string[];
   warnings: string[];
+}
+
+export type SkinVariant = "classic" | "slim";
+export type SkinSource = "default" | "player" | "upload" | "current";
+
+/** A skin; `id` is the SHA-1 of its PNG. `png` is a data URL ready to display. */
+export interface Skin {
+  id: string;
+  name: string;
+  variant: SkinVariant;
+  source: SkinSource;
+  textureUrl: string | null;
+  added: number;
+  png: string;
+}
+
+/** What the backend needs to identify a skin (everything but the image). */
+export function skinEntry(s: Skin): Omit<Skin, "png"> {
+  const { png: _png, ...entry } = s;
+  return entry;
 }
 
 export interface VersionOption {
@@ -121,7 +185,52 @@ export const api = {
   removeMod: (instanceId: string, path: string) => invoke<void>("remove_mod", { instanceId, path }),
   modrinthSearch: (query: string, mcVersion: string, offset = 0) => invoke<SearchHit[]>("modrinth_search", { query, mcVersion, offset }),
   modrinthInstall: (instanceId: string, projects: string[]) => invoke<InstallReport>("modrinth_install", { instanceId, projects }),
+  skinsLibrary: () => invoke<Skin[]>("skins_library"),
+  skinsDefaults: () => invoke<Skin[]>("skins_defaults"),
+  skinLookup: (name: string) => invoke<Skin>("skin_lookup", { name }),
+  skinImportFile: (path: string) => invoke<Skin>("skin_import_file", { path }),
+  skinSave: (skin: Skin) => invoke<Skin>("skin_save", { skin: skinEntry(skin) }),
+  skinForget: (id: string) => invoke<void>("skin_forget", { id }),
+  skinCurrent: (accountUuid: string) => invoke<Skin | null>("skin_current", { accountUuid }),
+  skinApply: (accountUuid: string, skin: Skin, variant: SkinVariant) =>
+    invoke<Skin>("skin_apply", { accountUuid, skin: skinEntry(skin), variant }),
+  skinReset: (accountUuid: string) => invoke<void>("skin_reset", { accountUuid }),
+  profileSummary: (instanceId: string) => invoke<ProfileSummary>("profile_summary", { instanceId }),
+  modSetEnabled: (instanceId: string, path: string, enabled: boolean) => invoke<string>("mod_set_enabled", { instanceId, path, enabled }),
+  modsCheck: (instanceId: string) => invoke<ModStatus[]>("mods_check", { instanceId }),
+  modUpdate: (instanceId: string, path: string) => invoke<string>("mod_update", { instanceId, path }),
+  packsList: (instanceId: string) => invoke<PackEntry[]>("packs_list", { instanceId }),
+  packSetEnabled: (instanceId: string, name: string, enabled: boolean) => invoke<void>("pack_set_enabled", { instanceId, name, enabled }),
+  packAddFile: (instanceId: string, path: string) => invoke<string>("pack_add_file", { instanceId, path }),
+  packRemove: (instanceId: string, name: string) => invoke<TrashEntry>("pack_remove", { instanceId, name }),
+  packsSearch: (query: string, mcVersion: string, offset = 0) => invoke<SearchHit[]>("packs_search", { query, mcVersion, offset }),
+  packInstall: (instanceId: string, project: string) => invoke<string>("pack_install", { instanceId, project }),
+  configsList: (instanceId: string) => invoke<ConfigFile[]>("configs_list", { instanceId }),
+  configRead: (instanceId: string, path: string) => invoke<string>("config_read", { instanceId, path }),
+  configSave: (instanceId: string, path: string, text: string) => invoke<BackupEntry | null>("config_save", { instanceId, path, text }),
+  configBackups: (instanceId: string, path: string) => invoke<BackupEntry[]>("config_backups", { instanceId, path }),
+  configRestore: (instanceId: string, path: string, id: string) => invoke<void>("config_restore", { instanceId, path, id }),
+  trashList: (instanceId: string) => invoke<TrashEntry[]>("trash_list", { instanceId }),
+  trashRestore: (instanceId: string, id: string) => invoke<string>("trash_restore", { instanceId, id }),
 };
+
+/** "hace 5 min", "ayer", "12 nov" — for last played and backups. */
+export function relativeTime(unixSeconds: number | null | undefined, now = Date.now()): string {
+  if (!unixSeconds) return "Nunca";
+  const diff = Math.max(0, Math.round(now / 1000 - unixSeconds));
+  if (diff < 60) return "Hace un momento";
+  if (diff < 3600) return `Hace ${Math.floor(diff / 60)} min`;
+  if (diff < 86400) return `Hace ${Math.floor(diff / 3600)} h`;
+  if (diff < 172800) return "Ayer";
+  if (diff < 604800) return `Hace ${Math.floor(diff / 86400)} días`;
+  return new Date(unixSeconds * 1000).toLocaleDateString("es", { day: "numeric", month: "short" });
+}
+
+export function formatBytes(n: number): string {
+  if (n >= 1_048_576) return `${(n / 1_048_576).toFixed(1)} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${n} B`;
+}
 
 export const SOURCE_LABEL: Record<SourceKind, string> = {
   vanilla: "Launcher oficial",

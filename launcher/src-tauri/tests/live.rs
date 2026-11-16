@@ -2,6 +2,7 @@
 //!   cargo test --test live -- --ignored --nocapture
 //! - `detects_local_installations` only reads this machine's launcher folders.
 //! - the Modrinth tests call the public API and download into a temp folder.
+//! - the skin test looks up a public player (jeb_) through Mojang's public profile API.
 
 use cobalmoon_launcher_lib::download::http_client;
 use cobalmoon_launcher_lib::importers::{detect_all, Roots};
@@ -48,4 +49,21 @@ async fn iris_gets_the_sodium_it_pins() {
     if let Some(pin) = pin {
         assert_eq!(sodium.id, pin);
     }
+}
+
+#[tokio::test]
+#[ignore = "calls Mojang's public profile API"]
+async fn looks_up_a_player_skin_by_name() {
+    use cobalmoon_launcher_lib::skins::{lookup_player, SkinStore, Source};
+    let dir = std::env::temp_dir().join(format!("cobalmoon-live-skins-{}", std::process::id()));
+    let store = SkinStore::new(dir.clone());
+    let skin = lookup_player(&http_client(), &store, "jeb_").await.expect("jeb_ has a custom skin");
+    eprintln!("{} {:?} {:?} png={} bytes(b64)", skin.entry.name, skin.entry.variant, skin.entry.texture_url, skin.png.len());
+    assert_eq!(skin.entry.source, Source::Player);
+    assert!(skin.png.starts_with("data:image/png;base64,"));
+    assert!(store.png(&skin.entry.id).is_ok(), "image cached by id");
+    let missing = lookup_player(&http_client(), &store, "zq_nobody_x7k2").await;
+    eprintln!("missing player: {:?}", missing.as_ref().err().map(|e| e.to_string()));
+    assert!(missing.is_err());
+    let _ = std::fs::remove_dir_all(dir);
 }

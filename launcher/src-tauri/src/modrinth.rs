@@ -58,6 +58,11 @@ pub struct Version {
     pub files: Vec<VersionFile>,
     #[serde(default)]
     pub dependencies: Vec<Dependency>,
+    /// Minecraft versions this file declares support for.
+    #[serde(default)]
+    pub game_versions: Vec<String>,
+    #[serde(default)]
+    pub loaders: Vec<String>,
 }
 
 fn release() -> String {
@@ -148,6 +153,45 @@ impl Modrinth {
                 author: h.author,
             })
             .collect())
+    }
+
+    /// Searches resource packs that declare support for a Minecraft version.
+    pub async fn search_packs(&self, query: &str, mc: &str, offset: u32) -> Result<Vec<SearchHit>> {
+        let facets = serde_json::json!([["project_type:resourcepack"], [format!("versions:{mc}")]]).to_string();
+        let mut url = url::Url::parse(&format!("{API}/search")).expect("static url");
+        url.query_pairs_mut()
+            .append_pair("query", query)
+            .append_pair("facets", &facets)
+            .append_pair("limit", "20")
+            .append_pair("offset", &offset.to_string());
+        let r: SearchResponse = self.http.get(url).send().await?.error_for_status()?.json().await?;
+        Ok(r.hits
+            .into_iter()
+            .map(|h| SearchHit { project_id: h.project_id, slug: h.slug, title: h.title, description: h.description, icon_url: h.icon_url, downloads: h.downloads, author: h.author })
+            .collect())
+    }
+
+    /// Newest version of a resource pack for a Minecraft version.
+    pub async fn latest_pack(&self, project: &str, mc: &str) -> Result<Option<Version>> {
+        let loaders = urlenc(r#"["minecraft"]"#);
+        let games = urlenc(&serde_json::json!([mc]).to_string());
+        let versions: Vec<Version> = self.get(&format!("/project/{}/version?loaders={loaders}&game_versions={games}", urlenc(project))).await?;
+        Ok(pick_preferred(versions))
+    }
+
+    /// For each local file (by SHA-512), the newest Modrinth version for this loader and Minecraft version.
+    pub async fn latest_for_hashes(&self, sha512s: &[String], loader: &str, mc: &str) -> Result<HashMap<String, Version>> {
+        if sha512s.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let resp = self
+            .http
+            .post(format!("{API}/version_files/update"))
+            .json(&serde_json::json!({ "hashes": sha512s, "algorithm": "sha512", "loaders": [loader], "game_versions": [mc] }))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(resp.json().await?)
     }
 
     /// Identifies local files by SHA-512 (files not on Modrinth are simply absent from the map).
@@ -294,7 +338,7 @@ pub async fn install(http: &reqwest::Client, plan: &Plan, dir: &Path) -> Result<
     Ok(names)
 }
 
-fn safe_file_name(name: &str) -> Result<String> {
+pub fn safe_file_name(name: &str) -> Result<String> {
     let ok = !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != "..";
     if ok { Ok(name.to_string()) } else { Err(Error::msg(format!("invalid file name '{name}'"))) }
 }
@@ -428,6 +472,8 @@ mod tests {
                 hashes: FileHashes { sha512: "00".into(), sha1: None },
             }],
             dependencies: deps,
+            game_versions: vec![],
+            loaders: vec![],
         }
     }
 

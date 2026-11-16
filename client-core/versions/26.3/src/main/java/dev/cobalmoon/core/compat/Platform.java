@@ -34,6 +34,11 @@ public final class Platform {
         return KeyMappingHelper.registerKeyMapping(new KeyMapping(name, glfwKey, CATEGORY));
     }
 
+    /** The open screen, or null. */
+    public static net.minecraft.client.gui.screens.Screen screen() {
+        return Minecraft.getInstance().gui.screen();
+    }
+
     public static boolean isScreenOpen() {
         return Minecraft.getInstance().gui.screen() != null;
     }
@@ -49,6 +54,11 @@ public final class Platform {
     /** The open editor, or null. */
     public static HudEditor currentEditor() {
         return Minecraft.getInstance().gui.screen() instanceof EditorScreen s ? s.editor() : null;
+    }
+
+    /** Opens a screen (null closes the current one). */
+    public static void setScreen(net.minecraft.client.gui.screens.Screen screen) {
+        Minecraft.getInstance().gui.setScreen(screen);
     }
 
     public static void closeScreen() {

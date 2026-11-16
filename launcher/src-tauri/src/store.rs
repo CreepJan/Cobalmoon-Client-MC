@@ -85,6 +85,9 @@ pub struct Instance {
     /// Set when the installation uses a loader Cobalmoon cannot launch (Forge, NeoForge).
     #[serde(default)]
     pub unsupported_loader: Option<String>,
+    /// Unix seconds of the last launch, for "keep playing" on the home screen.
+    #[serde(default)]
+    pub last_played: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

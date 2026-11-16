@@ -34,6 +34,21 @@ public interface GuiCanvas extends HudCanvas {
     /** Draws an item icon (16×16) at (x, y), like the hotbar does. */
     void item(net.minecraft.world.item.ItemStack stack, int x, int y);
 
+    /**
+     * Draws a whole Cobalmoon texture ({@code assets/cobalmoon/<path>}, {@code texW×texH} pixels) scaled into
+     * the rectangle (x, y, w, h), tinted by {@code argb} (white = unchanged; its alpha fades the image).
+     */
+    void image(String path, int x, int y, int w, int h, int texW, int texH, int argb);
+
+    /**
+     * Draws text in Cobalmoon's interface font (Inter) at {@code size} pixels of the current coordinate space —
+     * meant for the menu, which draws in real pixels (see {@link dev.cobalmoon.core.ui.UiFont}).
+     */
+    void uiText(String text, int x, int y, int size, boolean bold, int argb);
+
+    /** Width of {@link #uiText} text. */
+    int uiWidth(String text, int size, boolean bold);
+
     /** Applies the current alpha multiplier to an ARGB colour. */
     static int mulAlpha(int argb, float alpha) {
         if (alpha >= 1f) return argb;

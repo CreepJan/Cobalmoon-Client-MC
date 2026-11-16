@@ -10,7 +10,9 @@ pub mod launch;
 pub mod meta;
 pub mod modrinth;
 pub mod mods;
+pub mod profile;
 pub mod rules;
+pub mod skins;
 pub mod store;
 
 use auth::{AccountInfo, Authenticator, Session};
@@ -168,6 +170,7 @@ fn create_instance(state: State<'_, AppState>, req: NewInstance) -> Result<Insta
         source: None,
         managed: true,
         unsupported_loader: None,
+        last_played: None,
     };
     all.push(inst.clone());
     store::save_instances(&state.paths, &all)?;
@@ -236,6 +239,12 @@ async fn launch_inner(app: &AppHandle, state: &AppState, inst: &Instance, accoun
         let _ = emit_app.emit("launch-progress", LaunchEvent { instance_id: id.clone(), progress: p });
     })
     .await?;
+    // Remember when the profile was last played (home screen "keep playing").
+    let mut all = store::load_instances(&state.paths);
+    if let Some(i) = all.iter_mut().find(|i| i.id == inst.id) {
+        i.last_played = Some(now_secs());
+        let _ = store::save_instances(&state.paths, &all);
+    }
 
     let log = |line: String, stream: &'static str| {
         let _ = app.emit("game-log", GameLog { instance_id: inst.id.clone(), line, stream });
@@ -363,6 +372,7 @@ async fn import_mrpack(app: AppHandle, state: State<'_, AppState>, path: String)
             source: Some(store::ImportSource { kind: importers::SourceKind::Modrinth, path }),
             managed: true,
             unsupported_loader: None,
+            last_played: None,
         },
     )
 }
@@ -425,6 +435,211 @@ async fn modrinth_install(state: State<'_, AppState>, instance_id: String, proje
     Ok(InstallReport { installed: names, warnings: plan.warnings })
 }
 
+// ---- profile contents: mods, resource packs, configuration, trash ------------------------------
+
+#[tauri::command]
+async fn profile_summary(state: State<'_, AppState>, instance_id: String) -> Result<HashMap<&'static str, usize>> {
+    let inst = find_instance(&state, &instance_id)?;
+    Ok(profile::summary(&inst, &state.paths))
+}
+
+#[tauri::command]
+async fn mod_set_enabled(state: State<'_, AppState>, instance_id: String, path: String, enabled: bool) -> Result<String> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::set_mod_enabled(&inst, &state.paths, std::path::Path::new(&path), enabled)
+}
+
+#[tauri::command]
+async fn mods_check(state: State<'_, AppState>, instance_id: String) -> Result<Vec<profile::ModStatus>> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::check_mods(&modrinth::Modrinth::new(state.http.clone()), &inst, &state.paths).await
+}
+
+#[tauri::command]
+async fn mod_update(state: State<'_, AppState>, instance_id: String, path: String) -> Result<String> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::update_mod(&state.http, &inst, &state.paths, std::path::Path::new(&path)).await
+}
+
+#[tauri::command]
+async fn packs_list(state: State<'_, AppState>, instance_id: String) -> Result<Vec<profile::PackEntry>> {
+    let inst = find_instance(&state, &instance_id)?;
+    Ok(profile::list_packs(&inst, &state.paths))
+}
+
+#[tauri::command]
+async fn pack_set_enabled(state: State<'_, AppState>, instance_id: String, name: String, enabled: bool) -> Result<()> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::set_pack_enabled(&inst, &state.paths, &name, enabled)
+}
+
+#[tauri::command]
+async fn pack_add_file(state: State<'_, AppState>, instance_id: String, path: String) -> Result<String> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::add_pack_file(&inst, &state.paths, std::path::Path::new(&path))
+}
+
+#[tauri::command]
+async fn pack_remove(state: State<'_, AppState>, instance_id: String, name: String) -> Result<profile::TrashEntry> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::remove_pack(&inst, &state.paths, &name)
+}
+
+#[tauri::command]
+async fn packs_search(state: State<'_, AppState>, query: String, mc_version: String, offset: u32) -> Result<Vec<modrinth::SearchHit>> {
+    modrinth::Modrinth::new(state.http.clone()).search_packs(&query, &mc_version, offset).await
+}
+
+#[tauri::command]
+async fn pack_install(state: State<'_, AppState>, instance_id: String, project: String) -> Result<String> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::install_pack(&state.http, &inst, &state.paths, &project).await
+}
+
+#[tauri::command]
+async fn configs_list(state: State<'_, AppState>, instance_id: String) -> Result<Vec<profile::ConfigFile>> {
+    let inst = find_instance(&state, &instance_id)?;
+    Ok(profile::list_configs(&inst, &state.paths))
+}
+
+#[tauri::command]
+async fn config_read(state: State<'_, AppState>, instance_id: String, path: String) -> Result<String> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::read_config(&inst, &state.paths, &path)
+}
+
+#[tauri::command]
+async fn config_save(state: State<'_, AppState>, instance_id: String, path: String, text: String) -> Result<Option<profile::BackupEntry>> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::save_config(&inst, &state.paths, &path, &text)
+}
+
+#[tauri::command]
+async fn config_backups(state: State<'_, AppState>, instance_id: String, path: String) -> Result<Vec<profile::BackupEntry>> {
+    let inst = find_instance(&state, &instance_id)?;
+    Ok(profile::list_backups(&state.paths, &inst, &path))
+}
+
+#[tauri::command]
+async fn config_restore(state: State<'_, AppState>, instance_id: String, path: String, id: String) -> Result<()> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::restore_backup(&inst, &state.paths, &path, &id)
+}
+
+#[tauri::command]
+async fn trash_list(state: State<'_, AppState>, instance_id: String) -> Result<Vec<profile::TrashEntry>> {
+    let inst = find_instance(&state, &instance_id)?;
+    Ok(profile::list_trash(&state.paths, &inst))
+}
+
+#[tauri::command]
+async fn trash_restore(state: State<'_, AppState>, instance_id: String, id: String) -> Result<String> {
+    let inst = find_instance(&state, &instance_id)?;
+    profile::restore_from_trash(&state.paths, &inst, &id)
+}
+
+// ---- skins -----------------------------------------------------------------------------------
+
+fn skin_store(state: &AppState) -> skins::SkinStore {
+    skins::SkinStore::new(state.paths.root.join("skins"))
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// A downloaded Minecraft client jar (any version) — or the latest release's, fetched and verified.
+async fn any_client_jar(state: &AppState) -> Result<PathBuf> {
+    if let Ok(dirs) = std::fs::read_dir(state.paths.versions()) {
+        for d in dirs.flatten() {
+            let id = d.file_name().to_string_lossy().to_string();
+            let jar = d.path().join(format!("{id}.jar"));
+            if jar.is_file() {
+                return Ok(jar);
+            }
+        }
+    }
+    let manifest = meta::fetch_manifest(&state.http).await?;
+    let id = manifest.latest.release.clone();
+    let version = meta::fetch_version(&state.http, &manifest, &id).await?;
+    let client = version.downloads.as_ref().ok_or_else(|| Error::msg("version has no client download"))?;
+    let dir = state.paths.versions().join(&id);
+    tokio::fs::create_dir_all(&dir).await?;
+    let jar = dir.join(format!("{id}.jar"));
+    download::fetch(
+        &state.http,
+        &download::Download { url: client.client.url.clone(), path: jar.clone(), sha1: Some(client.client.sha1.clone()), size: Some(client.client.size), ..Default::default() },
+    )
+    .await?;
+    Ok(jar)
+}
+
+#[tauri::command]
+async fn skins_library(state: State<'_, AppState>) -> Result<Vec<skins::SkinView>> {
+    let store = skin_store(&state);
+    Ok(store.library().into_iter().filter_map(|e| store.view(e).ok()).collect())
+}
+
+#[tauri::command]
+async fn skins_defaults(state: State<'_, AppState>) -> Result<Vec<skins::SkinView>> {
+    let store = skin_store(&state);
+    let mut list = store.defaults();
+    if list.is_empty() {
+        let jar = any_client_jar(&state).await?;
+        list = store.extract_defaults(&jar)?;
+    }
+    list.into_iter().map(|e| store.view(e)).collect()
+}
+
+#[tauri::command]
+async fn skin_lookup(state: State<'_, AppState>, name: String) -> Result<skins::SkinView> {
+    skins::lookup_player(&state.http, &skin_store(&state), &name).await
+}
+
+#[tauri::command]
+async fn skin_import_file(state: State<'_, AppState>, path: String) -> Result<skins::SkinView> {
+    let bytes = tokio::fs::read(&path).await?;
+    let store = skin_store(&state);
+    let id = store.put_png(&bytes)?;
+    let name = std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().chars().take(32).collect()).unwrap_or_else(|| "Skin".to_string());
+    let entry = skins::SkinEntry { id, name, variant: skins::Variant::Classic, source: skins::Source::Upload, texture_url: None, added: 0 };
+    store.view(store.remember(entry, now_secs())?)
+}
+
+#[tauri::command]
+async fn skin_save(state: State<'_, AppState>, skin: skins::SkinEntry) -> Result<skins::SkinView> {
+    let store = skin_store(&state);
+    store.png(&skin.id)?;
+    store.view(store.remember(skin, now_secs())?)
+}
+
+#[tauri::command]
+async fn skin_forget(state: State<'_, AppState>, id: String) -> Result<()> {
+    skin_store(&state).forget(&id)
+}
+
+#[tauri::command]
+async fn skin_current(state: State<'_, AppState>, account_uuid: String) -> Result<Option<skins::SkinView>> {
+    let session = session_for(&state, &account_uuid).await?;
+    let name = store::load_accounts(&state.paths).into_iter().find(|a| a.uuid == account_uuid).map(|a| a.name).unwrap_or_default();
+    skins::current(&state.http, &skin_store(&state), &session.access_token, &name).await
+}
+
+#[tauri::command]
+async fn skin_apply(state: State<'_, AppState>, account_uuid: String, skin: skins::SkinEntry, variant: skins::Variant) -> Result<skins::SkinView> {
+    let store = skin_store(&state);
+    store.png(&skin.id)?;
+    let session = session_for(&state, &account_uuid).await?;
+    skins::apply(&state.http, &store, &session.access_token, &skin, variant).await?;
+    store.view(store.remember(skins::SkinEntry { variant, ..skin }, now_secs())?)
+}
+
+#[tauri::command]
+async fn skin_reset(state: State<'_, AppState>, account_uuid: String) -> Result<()> {
+    let session = session_for(&state, &account_uuid).await?;
+    skins::reset(&state.http, &session.access_token).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -461,7 +676,33 @@ pub fn run() {
             add_jar,
             remove_mod,
             modrinth_search,
-            modrinth_install
+            modrinth_install,
+            skins_library,
+            skins_defaults,
+            skin_lookup,
+            skin_import_file,
+            skin_save,
+            skin_forget,
+            skin_current,
+            skin_apply,
+            skin_reset,
+            profile_summary,
+            mod_set_enabled,
+            mods_check,
+            mod_update,
+            packs_list,
+            pack_set_enabled,
+            pack_add_file,
+            pack_remove,
+            packs_search,
+            pack_install,
+            configs_list,
+            config_read,
+            config_save,
+            config_backups,
+            config_restore,
+            trash_list,
+            trash_restore
         ])
         .run(tauri::generate_context!())
         .expect("error while running Cobalmoon launcher");

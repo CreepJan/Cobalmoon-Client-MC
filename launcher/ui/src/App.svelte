@@ -4,37 +4,42 @@
     api,
     events,
     errorText,
-    overallProgress,
-    STAGE_LABEL,
-    SOURCE_LABEL,
     type Account,
     type Instance,
     type LaunchProgress,
     type Settings,
     type VersionOption,
   } from "./lib/api";
+  import HomeView from "./lib/HomeView.svelte";
+  import Icon from "./lib/Icon.svelte";
   import ImportDialog from "./lib/ImportDialog.svelte";
+  import ProfileBadge from "./lib/ProfileBadge.svelte";
+  import ProfileView from "./lib/ProfileView.svelte";
+  import SkinsPanel from "./lib/SkinsPanel.svelte";
   import { THEME_TOKENS, applyTheme, color, contrastWarnings } from "./lib/theme";
-  import ModsPanel from "./lib/ModsPanel.svelte";
 
+  type Page = "home" | "profile" | "skins";
+
+  let page = $state<Page>("home");
   let showImport = $state(false);
-  let tab = $state<"play" | "mods">("play");
+  let showNew = $state(false);
+  let showSettings = $state(false);
 
   let settings = $state<Settings | null>(null);
   let accounts = $state<Account[]>([]);
   let instances = $state<Instance[]>([]);
+  let loaded = $state(false);
   let versions = $state<VersionOption[]>([]);
   let selectedId = $state<string | null>(null);
   let accountUuid = $state<string | null>(null);
 
   let progress = $state<Record<string, LaunchProgress>>({});
   let running = $state<Record<string, boolean>>({});
+  let launchingId = $state<string | null>(null);
   let logs = $state<string[]>([]);
   let error = $state<string | null>(null);
-  let busy = $state<"login" | "launch" | null>(null);
+  let loggingIn = $state(false);
 
-  let showNew = $state(false);
-  let showSettings = $state(false);
   let newName = $state("PvP");
   let newVersion = $state("26.3");
   let newServer = $state("");
@@ -42,8 +47,10 @@
 
   const selected = $derived(instances.find((i) => i.id === selectedId) ?? null);
   const account = $derived(accounts.find((a) => a.uuid === accountUuid) ?? accounts[0] ?? null);
-  const selProgress = $derived(selected ? progress[selected.id] : undefined);
-  const selRunning = $derived(selected ? !!running[selected.id] : false);
+  const quick = $derived(
+    [...instances].sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || a.name.localeCompare(b.name)).slice(0, 5),
+  );
+  const title = $derived(page === "skins" ? "Skins" : page === "profile" && selected ? selected.name : "Inicio");
 
   $effect(() => {
     if (settings?.reduceMotion) document.documentElement.setAttribute("data-reduce-motion", "");
@@ -60,12 +67,12 @@
 
   async function refresh() {
     [settings, accounts, instances] = await Promise.all([api.getSettings(), api.listAccounts(), api.listInstances()]);
-    selectedId ??= instances[0]?.id ?? null;
     accountUuid ??= accounts[0]?.uuid ?? null;
+    loaded = true;
   }
 
   onMount(() => {
-    refresh().catch((e) => (error = errorText(e)));
+    refresh().catch((e) => ((error = errorText(e)), (loaded = true)));
     api
       .listVersions()
       .then((v) => (versions = v))
@@ -85,9 +92,14 @@
     return () => offs.forEach((p) => p.then((off) => off()));
   });
 
+  function openProfile(id: string) {
+    selectedId = id;
+    page = "profile";
+  }
+
   async function login() {
     error = null;
-    busy = "login";
+    loggingIn = true;
     try {
       const acc = await api.login();
       accounts = await api.listAccounts();
@@ -95,7 +107,7 @@
     } catch (e) {
       error = errorText(e);
     } finally {
-      busy = null;
+      loggingIn = false;
     }
   }
 
@@ -105,20 +117,21 @@
     accountUuid = accounts[0]?.uuid ?? null;
   }
 
-  async function play() {
-    if (!selected || !account) return;
+  async function play(id: string) {
+    if (!account) return;
     error = null;
-    busy = "launch";
+    launchingId = id;
     logs = [];
-    running[selected.id] = true;
+    running[id] = true;
     try {
-      await api.launch(selected.id, account.uuid);
+      await api.launch(id, account.uuid);
+      instances = await api.listInstances(); // last played
     } catch (e) {
-      running[selected.id] = false;
-      delete progress[selected.id];
+      running[id] = false;
+      delete progress[id];
       error = errorText(e);
     } finally {
-      busy = null;
+      launchingId = null;
     }
   }
 
@@ -127,19 +140,30 @@
     try {
       const inst = await api.createInstance({ name: newName, mcVersion: newVersion, server: newServer, gameDir: newGameDir });
       instances = await api.listInstances();
-      selectedId = inst.id;
       showNew = false;
       newServer = "";
       newGameDir = "";
+      openProfile(inst.id);
     } catch (err) {
       error = errorText(err);
     }
   }
 
   async function removeProfile(id: string) {
-    await api.removeInstance(id);
-    instances = await api.listInstances();
-    if (selectedId === id) selectedId = instances[0]?.id ?? null;
+    const inst = instances.find((i) => i.id === id);
+    if (!confirm(`¿Quitar «${inst?.name ?? id}» de la biblioteca?\n\nSus archivos (mundos, mods, configuración) se quedan en el disco.`)) return;
+    try {
+      await api.removeInstance(id);
+      instances = await api.listInstances();
+      page = "home";
+      selectedId = null;
+    } catch (err) {
+      error = errorText(err);
+    }
+  }
+
+  function updated(inst: Instance) {
+    instances = instances.map((i) => (i.id === inst.id ? inst : i));
   }
 
   async function saveSettings(e: SubmitEvent) {
@@ -159,126 +183,95 @@
 </script>
 
 <div class="shell">
-  <aside class="sidebar">
-    <div class="brand">
+  <nav class="rail" aria-label="Navegación principal">
+    <button class="logo" onclick={() => (page = "home")} title="Cobalmoon Client" aria-label="Inicio">
       <img src="/logo.svg" alt="" width="34" height="34" />
-      <div>
-        <div class="brand-name">Cobalmoon</div>
-        <div class="brand-sub">Client</div>
-      </div>
-    </div>
-
-    <div class="section-head">
-      <span>Perfiles</span>
-      <span class="head-actions">
-        <button class="btn ghost icon" title="Importar instalaciones" aria-label="Importar instalaciones" onclick={() => (showImport = true)}>⇩</button>
-        <button class="btn ghost icon" title="Nuevo perfil" aria-label="Nuevo perfil" onclick={() => (showNew = true)}>＋</button>
-      </span>
-    </div>
-    <nav class="profiles">
-      {#each instances as inst (inst.id)}
-        <button class="profile" class:active={inst.id === selectedId} class:blocked={!!inst.unsupportedLoader} onclick={() => (selectedId = inst.id)}>
-          <span class="dot" class:on={running[inst.id]}></span>
-          <span class="pname">{inst.name}</span>
-          <span class="pver">{inst.mcVersion}</span>
+    </button>
+    <button class="nav" class:on={page === "home"} onclick={() => (page = "home")} aria-label="Inicio" title="Inicio"><Icon name="home" size={20} /></button>
+    <button class="nav" class:on={page === "skins"} onclick={() => (page = "skins")} aria-label="Skins" title="Skins"><Icon name="shirt" size={20} /></button>
+    <span class="sep"></span>
+    <div class="quick">
+      {#each quick as inst (inst.id)}
+        <button class="nav profile" class:on={page === "profile" && selectedId === inst.id} onclick={() => openProfile(inst.id)} title={inst.name} aria-label={`Perfil ${inst.name}`}>
+          <ProfileBadge name={inst.name} size={36} running={running[inst.id]} />
         </button>
-      {:else}
-        <p class="hint empty">Crea tu primer perfil o importa una instalación existente.</p>
       {/each}
-    </nav>
-
-    <div class="sidebar-foot">
-      <button class="btn ghost" onclick={() => (showSettings = true)}>Ajustes</button>
+      <button class="nav add" onclick={() => (showNew = true)} title="Nuevo perfil" aria-label="Nuevo perfil"><Icon name="plus" size={20} /></button>
     </div>
-  </aside>
+    <span class="grow"></span>
+    <button class="nav" onclick={() => (showSettings = true)} aria-label="Ajustes" title="Ajustes"><Icon name="settings" size={20} /></button>
+  </nav>
 
-  <main class="main">
+  <div class="content">
     <header class="topbar">
+      <div class="crumbs">
+        {#if page === "profile" && selected}
+          <button class="crumb" onclick={() => (page = "home")}>Biblioteca</button>
+          <Icon name="chevron" size={14} />
+        {/if}
+        <span class="title">{title}</span>
+      </div>
+      <span class="grow"></span>
       {#if account}
         <div class="account">
-          <div class="avatar" aria-hidden="true">{account.name.slice(0, 1).toUpperCase()}</div>
-          <div>
-            <div>{account.name}</div>
-            <div class="hint">Cuenta Microsoft</div>
-          </div>
+          <span class="avatar" aria-hidden="true">{account.name.slice(0, 1).toUpperCase()}</span>
+          <span class="acc-text">
+            <strong>{account.name}</strong>
+            <span class="hint">Cuenta Microsoft</span>
+          </span>
           {#if accounts.length > 1}
-            <select bind:value={accountUuid} aria-label="Cuenta">
+            <select class="input" bind:value={accountUuid} aria-label="Cambiar de cuenta">
               {#each accounts as a (a.uuid)}<option value={a.uuid}>{a.name}</option>{/each}
             </select>
           {/if}
-          <button class="btn ghost" onclick={() => logout(account.uuid)}>Cerrar sesión</button>
+          <button class="btn ghost icon" onclick={() => logout(account.uuid)} title="Cerrar sesión" aria-label="Cerrar sesión"><Icon name="logout" size={18} /></button>
         </div>
       {:else}
-        <button class="btn primary" disabled={busy === "login"} onclick={login}>
-          {busy === "login" ? "Esperando al navegador…" : "Iniciar sesión con Microsoft"}
+        <button class="btn primary" disabled={loggingIn} onclick={login}>
+          <Icon name="user" size={16} /> {loggingIn ? "Esperando al navegador…" : "Iniciar sesión con Microsoft"}
         </button>
       {/if}
     </header>
 
-    {#if error}
-      <div class="alert" role="alert">
-        <span>{error}</span>
-        <button class="btn ghost" onclick={() => (error = null)} aria-label="Cerrar aviso">✕</button>
-      </div>
-    {/if}
-
-    {#if selected}
-      <section class="hero">
-        <div class="hero-text">
-          <h1>{selected.name}</h1>
-          <p class="muted">
-            Minecraft {selected.mcVersion} · Fabric
-            {#if selected.cobalmoon && supported(selected.mcVersion)}· Cobalmoon{/if}
-            {#if selected.server}· {selected.server}{/if}
-            {#if selected.source}· {SOURCE_LABEL[selected.source.kind]}{selected.managed ? " (copia)" : " (en su sitio)"}{/if}
-          </p>
-          {#if selected.unsupportedLoader}
-            <p class="hint warn">Usa {selected.unsupportedLoader}: Cobalmoon funciona sobre Fabric y no puede lanzarla. La instalación no se ha modificado.</p>
-          {:else if !supported(selected.mcVersion)}
-            <p class="hint">Cobalmoon aún no está disponible para {selected.mcVersion}: se lanzará solo con Fabric y tus mods.</p>
-          {/if}
+    <main class="page">
+      {#if error}
+        <div class="banner error" role="alert">
+          <Icon name="alert" />
+          <span class="grow">{error}</span>
+          <button class="btn ghost icon" onclick={() => (error = null)} aria-label="Cerrar aviso"><Icon name="x" size={14} /></button>
         </div>
-
-        <div class="play-area">
-          {#if selProgress}
-            <div class="progress" aria-live="polite">
-              <div class="bar"><div class="fill" style:width={`${Math.round(overallProgress(selProgress) * 100)}%`}></div></div>
-              <span class="hint">
-                {STAGE_LABEL[selProgress.stage]}
-                {#if selProgress.total > 1}({selProgress.done}/{selProgress.total}){/if}
-              </span>
-            </div>
-          {/if}
-          <button class="btn primary play" disabled={!account || selRunning || busy === "launch" || !!selected.unsupportedLoader} onclick={play}>
-            {selRunning ? "Jugando" : "Jugar"}
-          </button>
-          {#if !account}<span class="hint">Inicia sesión para jugar.</span>{/if}
-        </div>
-      </section>
-
-      <nav class="tabs" aria-label="Secciones del perfil">
-        <button class="tab" class:active={tab === "play"} onclick={() => (tab = "play")}>Registro</button>
-        <button class="tab" class:active={tab === "mods"} onclick={() => (tab = "mods")}>Mods</button>
-        <span class="spacer"></span>
-        <button class="btn ghost" onclick={() => removeProfile(selected.id)} title="Solo lo quita de la lista; no borra archivos">Quitar perfil</button>
-      </nav>
-
-      {#if tab === "mods"}
-        <ModsPanel instance={selected} />
-      {:else}
-        <section class="console">
-          <pre>{logs.join("\n") || "El registro del juego aparecerá aquí."}</pre>
-        </section>
       {/if}
-    {:else}
-      <section class="welcome">
-        <img src="/logo.svg" alt="" width="96" height="96" />
-        <h1>Bienvenido a Cobalmoon Client</h1>
-        <p class="muted">Cliente PvP libre y de código abierto para Minecraft. Sin anuncios, sin telemetría, sin tienda.</p>
-        <button class="btn primary" onclick={() => (showNew = true)}>Crear perfil</button>
-      </section>
-    {/if}
-  </main>
+
+      {#if page === "skins"}
+        <SkinsPanel {account} />
+      {:else if page === "profile" && selected}
+        <ProfileView
+          instance={selected}
+          {account}
+          running={!!running[selected.id]}
+          progress={progress[selected.id]}
+          launching={launchingId === selected.id}
+          supported={supported(selected.mcVersion)}
+          {logs}
+          onplay={() => play(selected.id)}
+          onremove={() => removeProfile(selected.id)}
+          onupdated={updated}
+        />
+      {:else}
+        <HomeView
+          {instances}
+          loading={!loaded}
+          {account}
+          {running}
+          {launchingId}
+          onopen={openProfile}
+          onplay={play}
+          onnew={() => (showNew = true)}
+          onimport={() => (showImport = true)}
+        />
+      {/if}
+    </main>
+  </div>
 </div>
 
 <svelte:window
@@ -325,9 +318,8 @@
     onclose={() => (showImport = false)}
     onimported={async (inst) => {
       instances = await api.listInstances();
-      selectedId = inst.id;
-      tab = "mods";
       showImport = false;
+      openProfile(inst.id);
     }}
   />
 {/if}
@@ -349,7 +341,7 @@
         <span>Memoria por defecto (MB)</span>
         <input type="number" min="1024" step="512" bind:value={settings.defaultMemoryMb} />
       </label>
-      <label class="check"><input type="checkbox" bind:checked={settings.reduceMotion} /> Reducir animaciones</label>
+      <label class="check"><input type="checkbox" class="switch" bind:checked={settings.reduceMotion} /> Reducir animaciones</label>
       <fieldset class="theme">
         <legend>Tema del launcher</legend>
         <div class="swatches">
@@ -379,278 +371,164 @@
 <style>
   .shell {
     display: grid;
-    grid-template-columns: 248px 1fr;
+    grid-template-columns: 68px 1fr;
     height: 100%;
   }
-  .sidebar {
-    background: var(--cm-color-night-sunken);
-    border-right: 1px solid color-mix(in srgb, var(--cm-color-lunar) 22%, transparent);
+
+  /* ---- rail ----------------------------------------------------------------------------------- */
+  .rail {
     display: flex;
     flex-direction: column;
-    padding: var(--cm-space-md);
-    gap: var(--cm-space-md);
+    align-items: center;
+    gap: 6px;
+    padding: 12px 0;
+    background: var(--cm-color-night-sunken);
+    border-right: 1px solid var(--cb-line);
     min-height: 0;
   }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px 4px 8px;
-  }
-  .brand img {
-    border-radius: 9px;
-  }
-  .brand-name {
-    font-weight: 700;
-    letter-spacing: 0.02em;
-  }
-  .brand-sub {
-    color: var(--cm-color-accent);
-    font-size: 11px;
-    letter-spacing: 0.24em;
-    text-transform: uppercase;
-  }
-  .section-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    color: var(--cm-color-lunar);
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-  .icon {
-    padding: 2px 8px;
-  }
-  .profiles {
-    display: grid;
-    gap: 4px;
-    overflow-y: auto;
-    flex: 1;
-    align-content: start;
-  }
-  .profile {
-    display: grid;
-    grid-template-columns: 10px 1fr auto;
-    align-items: center;
-    gap: 10px;
-    text-align: left;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: var(--cm-radius-md);
-    padding: 9px 10px;
+  .logo {
+    padding: 0;
+    margin-bottom: 8px;
+    border: 0;
+    background: none;
     cursor: pointer;
-    transition: background var(--cm-motion-fast) var(--cm-motion-easing);
   }
-  .profile:hover {
-    background: var(--cm-color-night-raised);
+  .logo img {
+    display: block;
+    border-radius: 10px;
   }
-  .profile.active {
-    background: var(--cm-color-night-raised);
-    border-color: color-mix(in srgb, var(--cm-color-accent) 55%, transparent);
-  }
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--cm-color-lunar) 60%, transparent);
-  }
-  .dot.on {
-    background: var(--cm-color-accent);
-    box-shadow: 0 0 8px var(--cm-color-accent);
-  }
-  /* Long names wrap (up to two lines) instead of being cut off. */
-  .pname {
-    overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    line-height: 1.3;
-  }
-  .pver {
+  .nav {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
     color: var(--cm-color-lunar);
-    font-size: 12px;
-    font-family: var(--cm-font-mono);
+    cursor: pointer;
+    transition: background var(--cm-motion-fast) var(--cm-motion-easing), color var(--cm-motion-fast) var(--cm-motion-easing);
   }
-  .empty {
-    padding: 0 4px;
+  .nav:hover {
+    background: var(--cm-color-night-raised);
+    color: var(--cm-color-stone);
   }
-  .main {
+  .nav.on {
+    background: color-mix(in srgb, var(--cm-color-accent) 22%, transparent);
+    color: var(--cb-sky);
+  }
+  .nav.on::before {
+    content: "";
+    position: absolute;
+    left: -12px;
+    top: 10px;
+    bottom: 10px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--cm-color-accent);
+  }
+  .nav.profile.on {
+    background: transparent;
+  }
+  .nav.add {
+    border: 1px dashed var(--cb-line-strong);
+  }
+  .sep {
+    width: 28px;
+    height: 1px;
+    margin: 6px 0;
+    background: var(--cb-line-strong);
+  }
+  .quick {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .grow {
+    flex: 1;
+  }
+
+  /* ---- content -------------------------------------------------------------------------------- */
+  .content {
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    padding: var(--cm-space-lg);
-    gap: var(--cm-space-lg);
-    background: radial-gradient(1200px 500px at 85% -10%, color-mix(in srgb, var(--cm-color-lunar) 14%, transparent), transparent 60%),
-      var(--cm-color-night);
   }
   .topbar {
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 26px;
+    min-height: 62px;
+    border-bottom: 1px solid var(--cb-line);
+  }
+  .crumbs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--cm-color-lunar);
+  }
+  .crumb {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--cm-color-lunar);
+    cursor: pointer;
+  }
+  .crumb:hover {
+    color: var(--cm-color-stone);
+  }
+  .title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--cm-color-stone);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .account {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
+    padding: 5px 6px 5px 6px;
+    border-radius: 12px;
+    border: 1px solid var(--cb-line);
     background: var(--cm-color-night-raised);
-    border-radius: var(--cm-radius-lg);
-    padding: 6px 6px 6px 8px;
-  }
-  .account select {
-    background: var(--cm-color-night-sunken);
-    border: 1px solid color-mix(in srgb, var(--cm-color-lunar) 45%, transparent);
-    border-radius: var(--cm-radius-sm);
-    padding: 4px;
   }
   .avatar {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
     display: grid;
     place-items: center;
-    background: var(--cm-color-accent);
-    color: var(--cm-color-on-accent);
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: linear-gradient(140deg, var(--cb-sky), var(--cm-color-accent));
+    color: #fff;
     font-weight: 700;
   }
-  .alert {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--cm-space-md);
-    border: 1px solid var(--cm-color-danger);
-    background: color-mix(in srgb, var(--cm-color-danger) 10%, var(--cm-color-night));
-    color: var(--cm-color-stone);
-    border-radius: var(--cm-radius-md);
-    padding: 8px 8px 8px 14px;
-    animation: cm-fade-up var(--cm-motion-normal) var(--cm-motion-easing);
-    user-select: text;
-  }
-  .hero {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    gap: var(--cm-space-lg);
-    padding: var(--cm-space-lg) 0;
-    animation: cm-fade-up var(--cm-motion-slow) var(--cm-motion-easing);
-  }
-  h1 {
-    margin: 0 0 4px;
-    font-size: 34px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-  }
-  h2 {
-    margin: 0 0 var(--cm-space-sm);
-    font-size: 18px;
-  }
-  .hero-text p {
-    margin: 0;
-  }
-  .play-area {
+  .acc-text {
     display: grid;
-    gap: var(--cm-space-sm);
-    justify-items: end;
-    min-width: 260px;
+    line-height: 1.2;
   }
-  .play {
-    font-size: 18px;
-    padding: 14px 56px;
-    border-radius: var(--cm-radius-lg);
-    letter-spacing: 0.04em;
+  .account select {
+    padding: 4px 8px;
   }
-  .progress {
-    width: 100%;
-    display: grid;
-    gap: 6px;
-  }
-  .bar {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--cm-color-night-overlay);
-    overflow: hidden;
-  }
-  .fill {
-    height: 100%;
-    background: var(--cm-color-accent);
-    transition: width var(--cm-motion-normal) var(--cm-motion-easing);
-  }
-  .console {
+  .page {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--cm-color-night-sunken);
-    border: 1px solid color-mix(in srgb, var(--cm-color-lunar) 22%, transparent);
-    border-radius: var(--cm-radius-lg);
+    gap: 14px;
+    padding: 22px 26px;
+    overflow-y: auto;
   }
-  pre {
-    flex: 1;
-    margin: 0;
-    padding: 12px 14px;
-    overflow: auto;
-    font-family: var(--cm-font-mono);
-    font-size: 12px;
-    color: var(--cm-color-lunar);
-    white-space: pre-wrap;
-    word-break: break-all;
-    user-select: text;
-  }
-  .welcome {
-    margin: auto;
-    text-align: center;
-    display: grid;
-    justify-items: center;
-    gap: var(--cm-space-md);
-    max-width: 480px;
-    animation: cm-fade-up var(--cm-motion-slow) var(--cm-motion-easing);
-  }
-  .welcome img {
-    border-radius: 22px;
-  }
-  .welcome p {
-    margin: 0;
-  }
-  .sidebar-foot {
-    display: flex;
-  }
-  .tabs {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    border-bottom: 1px solid color-mix(in srgb, var(--cm-color-lunar) 22%, transparent);
-  }
-  .tab {
-    background: none;
-    border: none;
-    border-bottom: 2px solid transparent;
-    padding: 8px 14px;
-    color: var(--cm-color-lunar);
-    cursor: pointer;
-    transition: color var(--cm-motion-fast) var(--cm-motion-easing), border-color var(--cm-motion-fast) var(--cm-motion-easing);
-  }
-  .tab:hover {
-    color: var(--cm-color-stone);
-  }
-  .tab.active {
-    color: var(--cm-color-stone);
-    border-bottom-color: var(--cm-color-accent);
-  }
-  .spacer {
-    flex: 1;
-  }
-  .head-actions {
-    display: flex;
-    gap: 2px;
-  }
-  .profile.blocked .pname {
-    color: var(--cm-color-lunar);
-  }
-  .hint.warn {
-    color: var(--cm-color-warning);
-  }
+
+  /* ---- dialogs -------------------------------------------------------------------------------- */
   .actions {
     display: flex;
     justify-content: flex-end;
@@ -658,11 +536,11 @@
   }
   .check {
     display: flex;
-    gap: 8px;
+    gap: 10px;
     align-items: center;
   }
   .theme {
-    border: 1px solid color-mix(in srgb, var(--cm-color-lunar) 35%, transparent);
+    border: 1px solid var(--cb-line-strong);
     border-radius: var(--cm-radius-md);
     padding: 10px 12px;
     display: grid;
@@ -689,7 +567,7 @@
     width: 26px;
     height: 22px;
     padding: 0;
-    border: 1px solid color-mix(in srgb, var(--cm-color-lunar) 45%, transparent);
+    border: 1px solid var(--cb-line-strong);
     border-radius: var(--cm-radius-sm);
     background: none;
     cursor: pointer;
@@ -700,8 +578,15 @@
     color: var(--cm-color-warning);
     font-size: 12px;
   }
-  .dialog {
-    max-height: calc(100vh - 32px);
-    overflow-y: auto;
+
+  @media (max-width: 960px) {
+    .topbar,
+    .page {
+      padding-left: 18px;
+      padding-right: 18px;
+    }
+    .acc-text {
+      display: none;
+    }
   }
 </style>

@@ -23,7 +23,7 @@ public final class HitColorModule extends Module {
     private boolean dirty = true;
 
     public HitColorModule() {
-        super("hit_color", "cobalmoon.module.hit_color", "cobalmoon.module.hit_color.desc", Category.VISUAL);
+        super("hit_color", "cobalmoon.module.hit_color", "cobalmoon.module.hit_color.desc", Category.COMBAT);
         color.onChange(c -> dirty = true);
         on(Events.ClientTick.class, e -> applyIfNeeded());
     }

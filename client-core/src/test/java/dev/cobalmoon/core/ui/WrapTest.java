@@ -24,6 +24,9 @@ class WrapTest {
         @Override public void endClip() {}
         @Override public void nextLayer() {}
         @Override public void item(net.minecraft.world.item.ItemStack s, int x, int y) {}
+        @Override public void image(String path, int x, int y, int w, int h, int texW, int texH, int argb) {}
+        @Override public void uiText(String text, int x, int y, int size, boolean bold, int argb) {}
+        @Override public int uiWidth(String text, int size, boolean bold) { return text.length() * size / 2; }
     }
 
     @Test

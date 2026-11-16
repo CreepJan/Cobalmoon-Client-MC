@@ -5,9 +5,7 @@ package dev.cobalmoon.core.editor;
 
 import dev.cobalmoon.api.hud.HudElement;
 import dev.cobalmoon.api.hud.HudLayout;
-import dev.cobalmoon.api.module.Category;
 import dev.cobalmoon.api.module.Module;
-import dev.cobalmoon.api.setting.Setting;
 import dev.cobalmoon.api.theme.DefaultTokens;
 import dev.cobalmoon.core.ClientSettings;
 import dev.cobalmoon.core.CobalmoonClient;
@@ -21,8 +19,8 @@ import dev.cobalmoon.core.ui.ColorPicker;
 import dev.cobalmoon.core.ui.Theme;
 import dev.cobalmoon.core.ui.Tr;
 import dev.cobalmoon.core.ui.Widgets;
-import dev.cobalmoon.core.ui.Widgets.Panel;
-import dev.cobalmoon.core.ui.Widgets.Row;
+import dev.cobalmoon.core.ui.Glass;
+import dev.cobalmoon.core.ui.UiFont;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,14 +30,14 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * HUD editor and module menu, independent of the Minecraft version: each version's screen class
- * forwards drawing and input here.
+ * The Right Shift screen, independent of the Minecraft version: each version's screen class forwards drawing
+ * and input here. It has two modes:
  *
  * <ul>
- *   <li>Left panel: modules by category, with on/off switches.</li>
- *   <li>Centre: the live HUD; drag to move (with snapping), mouse wheel to scale, shift-click to multi-select,
- *       arrow keys to nudge.</li>
- *   <li>Right panel: style of the selected element and settings of its module.</li>
+ *   <li>Menu (default): the cobalt-glass {@link ClientMenu} with sections, module cards and a contextual
+ *       settings panel.</li>
+ *   <li>Layout ("Editar HUD"): the live HUD alone; drag to move (with snapping), corner handle or mouse wheel
+ *       to scale, shift-click to multi-select, arrow keys to nudge.</li>
  * </ul>
  */
 public final class HudEditor {
@@ -52,8 +50,7 @@ public final class HudEditor {
     private final ModuleManager modules;
     private final ClientSettings settings;
     private final CrosshairModule crosshair;
-    private final Panel left = new Panel(() -> Tr.of("cobalmoon.editor.modules"));
-    private final Panel right = new Panel(() -> Tr.of("cobalmoon.editor.settings"));
+    private final ClientMenu menu;
     private final Set<HudElement> selected = new LinkedHashSet<>();
     private Module selectedModule;
     private int screenW, screenH;
@@ -65,7 +62,6 @@ public final class HudEditor {
     private HudElement dragLead;
     private final Map<HudElement, Bounds> dragOrigin = new HashMap<>();
     private List<Snapping.Guide> guides = List.of();
-    private Panel activePanel;
     private GuiCanvas lastCanvas;
 
     // colour picker popup
@@ -85,28 +81,29 @@ public final class HudEditor {
         this.modules = modules;
         this.settings = settings;
         this.crosshair = crosshair;
+        this.menu = new ClientMenu(this, modules, settings);
     }
+
+    public ClientMenu menu() { return menu; }
 
     public Set<HudElement> selection() { return selected; }
 
     public void init(int screenW, int screenH) {
         this.screenW = screenW;
         this.screenH = screenH;
-        // Provisional size; fitPanels() sizes the panels to their content on every frame.
-        left.bounds(4, 4, 120, screenH - 8);
-        right.bounds(screenW - 124, 4, 120, screenH - 8);
         Widgets.setPickerOpener((title, get, set, rowY) -> openPicker(title, get, set, rowY));
         dev.cobalmoon.core.modules.FightAnalysisModule.setReplayOpener(this::openReplay);
-        rebuildLeft();
-        rebuildRight();
     }
 
-    /** Opens the colour wheel next to the settings panel. */
+    /** Opens the colour wheel near the right side of the screen, level with {@code rowY}. */
     public void openPicker(String title, java.util.function.IntSupplier get, java.util.function.IntConsumer set, int rowY) {
+        openPickerAt(title, get, set, screenW - ColorPicker.WIDTH - 130, rowY - 20);
+    }
+
+    /** Opens the colour wheel at a position in GUI units (clamped to the screen). */
+    public void openPickerAt(String title, java.util.function.IntSupplier get, java.util.function.IntConsumer set, int x, int y) {
         picker = new ColorPicker(title, get, set);
-        int px = Math.max(4, right.x - ColorPicker.WIDTH - 6);
-        int py = Math.max(4, Math.min(screenH - ColorPicker.HEIGHT - 4, rowY - 20));
-        picker.position(px, py);
+        picker.position(Math.max(4, Math.min(screenW - ColorPicker.WIDTH - 4, x)), Math.max(4, Math.min(screenH - ColorPicker.HEIGHT - 4, y)));
     }
 
     public ColorPicker picker() { return picker; }
@@ -126,12 +123,27 @@ public final class HudEditor {
 
     /** Switches between the full editor and the clean "move and resize" view. */
     public void setLayoutMode(boolean layout) {
+        boolean wasLayout = !panelsVisible;
         panelsVisible = !layout;
         picker = null;
         Widgets.TextField.blur();
+        // Back in the menu, open the settings of the module last touched in the layout view.
+        if (!layout && wasLayout && selectedModule != null) menu.select(selectedModule);
     }
 
-    public Bounds modeButton() { return modeButton; }
+    /** Leaves the menu for the layout view, with the given module's elements selected (or nothing). */
+    public void editLayout(Module m) {
+        if (m != null) {
+            selectModule(m);
+        } else {
+            selected.clear();
+            selectedModule = null;
+        }
+        setLayoutMode(true);
+    }
+
+    /** The menu's "Edit HUD" button, or the layout view's "Back to menu" button (GUI units). */
+    public Bounds modeButton() { return panelsVisible ? menu.editHudButton() : modeButton; }
 
     /** On-screen bounds of an element as last drawn by the editor (null before the first frame). */
     public Bounds boundsOf(HudElement e) {
@@ -142,116 +154,32 @@ public final class HudEditor {
         return new Bounds(b.right() - HANDLE + 2, b.bottom() - HANDLE + 2, HANDLE, HANDLE);
     }
 
-    // ---- panels ---------------------------------------------------------------------------
-
-    private void rebuildLeft() {
-        List<Row> rows = new ArrayList<>();
-        for (Category cat : Category.values()) {
-            List<Module> inCat = modules.all().stream().filter(m -> m.category() == cat).toList();
-            if (inCat.isEmpty()) continue;
-            rows.add(new Widgets.Header(() -> Tr.of(cat.translationKey())));
-            for (Module m : inCat) {
-                rows.add(new Widgets.ModuleRow(() -> Tr.of(m.name()), m::isEnabled, () -> {
-                    m.toggle();
-                    if (!m.isEnabled()) selected.removeIf(e -> e.owner() == m);
-                }, () -> selectModule(m), () -> m == selectedModule));
-            }
-        }
-        left.setRows(rows);
-    }
-
-    private void selectModule(Module m) {
+    void selectModule(Module m) {
         selectedModule = m;
         selected.clear();
         if (m.isEnabled()) selected.addAll(m.hudElements());
-        rebuildRight();
     }
 
-    private void rebuildRight() {
-        List<Row> rows = new ArrayList<>();
-        HudElement el = selected.size() == 1 ? selected.iterator().next() : null;
-        if (selected.size() > 1) {
-            rows.add(new Widgets.Label(() -> Tr.of("cobalmoon.editor.multi", selected.size())));
-            rows.add(new Widgets.Button(() -> Tr.of("cobalmoon.editor.reset_position"), () -> {
-                for (HudElement e : selected) resetLayout(e);
-            }, false));
-        } else if (el != null) {
-            HudLayout l = el.layout();
-            rows.add(new Widgets.Header(() -> Tr.of(el.name())));
-            rows.add(new Widgets.Slider(() -> Tr.of("cobalmoon.editor.scale"),
-                    () -> (l.scale - HudLayout.MIN_SCALE) / (HudLayout.MAX_SCALE - HudLayout.MIN_SCALE),
-                    f -> { l.setScale((float) (HudLayout.MIN_SCALE + f * (HudLayout.MAX_SCALE - HudLayout.MIN_SCALE))); dirty(el); },
-                    () -> String.format(java.util.Locale.ROOT, "%.2fx", l.scale)));
-            rows.add(new Widgets.Slider(() -> Tr.of("cobalmoon.editor.opacity"),
-                    () -> (l.opacity - 0.1) / 0.9, f -> { l.setOpacity((float) (0.1 + f * 0.9)); dirty(el); },
-                    () -> Math.round(l.opacity * 100) + "%"));
-            if (el.supportsBackground()) {
-                rows.add(new Widgets.Toggle(() -> Tr.of("cobalmoon.editor.background"), () -> l.background, v -> { l.background = v; dirty(el); }));
-            }
-            rows.add(new Widgets.ColorPick(() -> Tr.of("cobalmoon.editor.background_color"), () -> l.backgroundColor, v -> { l.backgroundColor = v; dirty(el); }));
-            rows.add(new Widgets.ColorPick(() -> Tr.of("cobalmoon.editor.text_color"), () -> l.textColor, v -> { l.textColor = v; dirty(el); }));
-            rows.add(new Widgets.ColorPick(() -> Tr.of("cobalmoon.editor.accent_color"), () -> l.accentColor, v -> { l.accentColor = v; dirty(el); }));
-            rows.add(new Widgets.Toggle(() -> Tr.of("cobalmoon.editor.shadow"), () -> l.shadow, v -> { l.shadow = v; dirty(el); }));
-            rows.add(new Widgets.Button(() -> Tr.of("cobalmoon.editor.reset_position"), () -> resetLayout(el), false));
-        }
-        Module m = el != null ? el.owner() : selectedModule;
-        if (m != null && selected.size() <= 1) {
-            if (!m.settings().isEmpty()) {
-                rows.add(new Widgets.Header(() -> Tr.of(m.name())));
-                rows.add(new Widgets.Label(() -> Tr.of(m.description())));
-                for (Setting<?> s : m.settings()) {
-                    if (!s.isHidden()) rows.add(Widgets.forSetting(s));
-                }
-            } else if (el == null) {
-                rows.add(new Widgets.Header(() -> Tr.of(m.name())));
-                rows.add(new Widgets.Label(() -> Tr.of("cobalmoon.editor.no_settings")));
-            }
-            if (!m.isEnabled()) rows.add(new Widgets.Label(() -> Tr.of("cobalmoon.editor.module_off")));
-        }
-        if (rows.isEmpty()) {
-            rows.add(new Widgets.Header(() -> Tr.of("cobalmoon.editor.client")));
-            for (Setting<?> s : settings.all()) rows.add(Widgets.forSetting(s));
-            rows.add(new Widgets.Label(() -> Tr.of("cobalmoon.editor.select_hint")));
-            rows.add(new Widgets.Header(() -> Tr.of("cobalmoon.share.title")));
-            rows.add(new Widgets.Button(() -> Tr.of("cobalmoon.share.copy_all"), () -> copyCode(ConfigShare.Scope.ALL), true));
-            rows.add(new Widgets.Button(() -> Tr.of("cobalmoon.share.copy_hud"), () -> copyCode(ConfigShare.Scope.HUD), false));
-            rows.add(new Widgets.Button(() -> Tr.of("cobalmoon.share.paste"), this::pasteCode, false));
-            rows.add(new Widgets.Button(() -> Tr.of("cobalmoon.share.save_file"), this::saveCodeFile, false));
-            rows.add(new Widgets.Label(() -> shareStatus));
-            addThemeRows(rows);
-        }
-        right.setRows(rows);
+    /** Called after the menu switched a module on or off. */
+    void moduleToggled(Module m) {
+        if (!m.isEnabled()) selected.removeIf(e -> e.owner() == m);
+        else if (m == selectedModule) selectModule(m);
     }
 
-    // ---- theme editor -----------------------------------------------------------------------
+    // ---- theme ------------------------------------------------------------------------------
 
-    private void addThemeRows(List<Row> rows) {
-        rows.add(new Widgets.Header(() -> Tr.of("cobalmoon.theme.title")));
-        rows.add(new Widgets.Label(this::contrastText));
-        for (String key : Theme.EDITABLE) {
-            rows.add(new Widgets.ColorPick(() -> Tr.of("cobalmoon.theme." + key), () -> Theme.get(key), v -> {
-                Theme.set(key, v);
-                refreshRight();
-            }));
+    public void copyTheme() {
+        net.minecraft.client.Minecraft.getInstance().keyboardHandler.setClipboard(ConfigShare.encodeTheme(Theme.toJson()));
+        shareStatus = Tr.of("cobalmoon.theme.copied");
+    }
+
+    public void pasteTheme() {
+        try {
+            int n = Theme.apply(ConfigShare.decodeTheme(net.minecraft.client.Minecraft.getInstance().keyboardHandler.getClipboard()));
+            shareStatus = Tr.of("cobalmoon.theme.applied", n);
+        } catch (IllegalArgumentException e) {
+            shareStatus = Tr.of("cobalmoon.share.invalid", e.getMessage());
         }
-        rows.add(new Widgets.Button(() -> Tr.of("cobalmoon.theme.copy"), () -> {
-            net.minecraft.client.Minecraft.getInstance().keyboardHandler.setClipboard(ConfigShare.encodeTheme(Theme.toJson()));
-            shareStatus = Tr.of("cobalmoon.theme.copied");
-            refreshRight();
-        }, false));
-        rows.add(new Widgets.Button(() -> Tr.of("cobalmoon.theme.paste"), () -> {
-            try {
-                int n = Theme.apply(ConfigShare.decodeTheme(net.minecraft.client.Minecraft.getInstance().keyboardHandler.getClipboard()));
-                shareStatus = Tr.of("cobalmoon.theme.applied", n);
-            } catch (IllegalArgumentException e) {
-                shareStatus = Tr.of("cobalmoon.share.invalid", e.getMessage());
-            }
-            refreshRight();
-        }, false));
-        rows.add(new Widgets.Button(() -> Tr.of("cobalmoon.theme.reset"), () -> {
-            Theme.reset();
-            refreshRight();
-        }, false));
     }
 
     /** "Readable" or the list of pairs below their WCAG minimum. */
@@ -280,7 +208,6 @@ public final class HudEditor {
         String code = currentCode(scope);
         net.minecraft.client.Minecraft.getInstance().keyboardHandler.setClipboard(code);
         shareStatus = Tr.of("cobalmoon.share.copied", code.length());
-        refreshRight();
     }
 
     public void pasteCode() {
@@ -296,10 +223,9 @@ public final class HudEditor {
         } catch (IllegalArgumentException e) {
             shareStatus = Tr.of("cobalmoon.share.invalid", e.getMessage());
         }
-        refreshRight();
     }
 
-    private void saveCodeFile() {
+    public void saveCodeFile() {
         try {
             java.nio.file.Path dir = modules.store().root().resolve("exports");
             java.nio.file.Files.createDirectories(dir);
@@ -309,12 +235,6 @@ public final class HudEditor {
         } catch (java.io.IOException e) {
             shareStatus = Tr.of("cobalmoon.share.invalid", e.getMessage());
         }
-        refreshRight();
-    }
-
-    /** Re-lays out the right panel so labels whose text changed get their new height. */
-    private void refreshRight() {
-        if (lastCanvas != null) right.layoutRows(lastCanvas);
     }
 
     private void resetLayout(HudElement e) {
@@ -328,6 +248,9 @@ public final class HudEditor {
 
     // ---- rendering ------------------------------------------------------------------------
 
+    /** HUD elements that can be edited (those of enabled modules). */
+    public List<HudElement> editableElements() { return editable(); }
+
     private List<HudElement> editable() {
         return modules.hudElements().stream().filter(e -> e.owner() == null || e.owner().isEnabled()).toList();
     }
@@ -339,96 +262,105 @@ public final class HudEditor {
         return 1f - (1f - t) * (1f - t) * (1f - t); // ease-out cubic
     }
 
-    /** Sizes both panels to their content (up to a third of the screen each) and wraps long texts. */
-    private void fitPanels(GuiCanvas c) {
-        int min = 104, max = Math.max(min, screenW * 32 / 100);
-        int lw = left.preferredWidth(c, min, max);
-        int rw = right.preferredWidth(c, min, max);
-        left.bounds(4, 4, lw, screenH - 8);
-        right.bounds(screenW - rw - 4, 4, rw, screenH - 8);
-        left.layoutRows(c);
-        right.layoutRows(c);
-    }
-
     public void render(GuiCanvas c, int mx, int my) {
         lastCanvas = c;
-        fitPanels(c);
         float prev = c.setAlpha(fade());
         try {
-            c.fill(0, 0, screenW, screenH, Theme.scrim());
             if (replay != null) {
+                c.fill(0, 0, screenW, screenH, Theme.scrim());
                 c.nextLayer();
                 replay.render(c, mx, my, screenW, screenH);
                 return;
             }
-            if (dragging) {
-                int faint = Theme.withAlpha(Theme.muted(), 0x30);
-                c.fill(screenW / 2, 0, screenW / 2 + 1, screenH, faint);
-                c.fill(0, screenH / 2, screenW, screenH / 2 + 1, faint);
+            if (panelsVisible) {
+                menu.render(c, mx, my);
+            } else {
+                renderLayout(c, mx, my);
             }
-            if (crosshair.isEnabled()) crosshair.draw(c, screenW / 2, screenH / 2);
-
-            HudElement hovered = dragging ? null : elementAt(c, mx, my);
-            for (HudElement e : editable()) {
-                HudRenderer.render(e, c, true, t -> CobalmoonClient.LOG.warn("HUD element {} failed to render", e.id(), t));
-                Bounds b = HudRenderer.bounds(e, c, true);
-                int color = selected.contains(e) ? Theme.accent() : e == hovered ? Theme.text() : Theme.withAlpha(Theme.muted(), 0x99);
-                c.outline(b.x() - 1, b.y() - 1, b.w() + 2, b.h() + 2, color);
-                if (selected.size() == 1 && selected.contains(e)) {
-                    // resize handle (bottom-right corner)
-                    Bounds h = handleOf(b);
-                    c.fill(h.x(), h.y(), h.right(), h.bottom(), Theme.accent());
-                    c.outline(h.x(), h.y(), h.w(), h.h(), Theme.onAccent());
-                }
-            }
-            for (Snapping.Guide g : guides) {
-                if (g.vertical()) c.fill(g.pos(), 0, g.pos() + 1, screenH, Theme.accent());
-                else c.fill(0, g.pos(), screenW, g.pos() + 1, Theme.accent());
-            }
-            if (!dragging) {
-                c.nextLayer(); // panels must cover the HUD's text, not only its backgrounds
-                if (panelsVisible) {
-                    left.render(c, mx, my);
-                    right.render(c, mx, my);
-                }
-                // Mode button: "Move & resize HUD" ⇄ "Back to settings".
-                String label = Tr.of(panelsVisible ? "cobalmoon.editor.layout_mode" : "cobalmoon.editor.back_to_settings");
-                int bw = c.textWidth(label) + 16, bx = screenW / 2 - bw / 2, by = 6;
-                modeButton = new Bounds(bx, by, bw, 16);
-                boolean hov = modeButton.contains(mx, my);
-                c.fill(bx, by, bx + bw, by + 16, hov ? Theme.accentStrong() : Theme.accent());
-                c.centeredText(label, screenW / 2, by + 4, Theme.onAccent(), false);
-
-                if (settings.editorHints.get() && !panelsVisible) {
-                    // Split the hint at " · " into as many lines as needed to fit the screen.
-                    List<String> lines = new ArrayList<>();
-                    StringBuilder line = new StringBuilder();
-                    for (String part : Tr.of("cobalmoon.editor.hint").split(" · ")) {
-                        String cand = line.isEmpty() ? part : line + " · " + part;
-                        if (!line.isEmpty() && c.textWidth(cand) > screenW - 24) {
-                            lines.add(line.toString());
-                            line.setLength(0);
-                            line.append(part);
-                        } else {
-                            line.setLength(0);
-                            line.append(cand);
-                        }
-                    }
-                    lines.add(line.toString());
-                    int w = 0;
-                    for (String l : lines) w = Math.max(w, c.textWidth(l));
-                    w += 12;
-                    int h = lines.size() * 10 + 6, x = screenW / 2 - w / 2, y = screenH - h - 4;
-                    c.fill(x, y, x + w, y + h, Theme.panel());
-                    for (int i = 0; i < lines.size(); i++) c.centeredText(lines.get(i), screenW / 2, y + 4 + i * 10, Theme.muted(), false);
-                }
-                if (picker != null) {
-                    c.nextLayer();
-                    picker.render(c, mx, my);
-                }
+            if (picker != null) {
+                c.nextLayer();
+                picker.render(c, mx, my);
             }
         } finally {
             c.setAlpha(prev);
+        }
+    }
+
+    /** The clean "move and resize" view: the live HUD, selection outlines, guides and a glass top bar. */
+    private void renderLayout(GuiCanvas c, int mx, int my) {
+        c.fill(0, 0, screenW, screenH, Theme.scrim());
+        if (dragging) {
+            int faint = Theme.withAlpha(Theme.muted(), 0x30);
+            c.fill(screenW / 2, 0, screenW / 2 + 1, screenH, faint);
+            c.fill(0, screenH / 2, screenW, screenH / 2 + 1, faint);
+        }
+        if (crosshair.isEnabled()) crosshair.draw(c, screenW / 2, screenH / 2);
+
+        HudElement hovered = dragging ? null : elementAt(c, mx, my);
+        for (HudElement e : editable()) {
+            HudRenderer.render(e, c, true, t -> CobalmoonClient.LOG.warn("HUD element {} failed to render", e.id(), t));
+            Bounds b = HudRenderer.bounds(e, c, true);
+            int color = selected.contains(e) ? Glass.SKY : e == hovered ? Glass.TEXT : Glass.withAlpha(Glass.MUTED, 0x99);
+            c.outline(b.x() - 1, b.y() - 1, b.w() + 2, b.h() + 2, color);
+            if (selected.size() == 1 && selected.contains(e)) {
+                // resize handle (bottom-right corner)
+                Bounds h = handleOf(b);
+                c.fill(h.x(), h.y(), h.right(), h.bottom(), Glass.COBALT_SOFT);
+                c.outline(h.x(), h.y(), h.w(), h.h(), 0xFFFFFFFF);
+            }
+        }
+        for (Snapping.Guide g : guides) {
+            if (g.vertical()) c.fill(g.pos(), 0, g.pos() + 1, screenH, Glass.SKY);
+            else c.fill(0, g.pos(), screenW, g.pos() + 1, Glass.SKY);
+        }
+        if (dragging) return;
+        c.nextLayer(); // the bar must cover the HUD's text, not only its backgrounds
+
+        // Glass controls in real pixels, like the menu.
+        int gs = Math.max(1, net.minecraft.client.Minecraft.getInstance().getWindow().getGuiScale());
+        int W = screenW * gs, H = screenH * gs;
+        float dp = Math.max(0.55f, Math.min(1.6f, Math.min(W / 1600f, H / 900f)));
+        int size = UiFont.snap(Math.max(10f, 13 * dp));
+        c.push(0, 0, 1f / gs);
+        try {
+            String label = "‹  " + Tr.of("cobalmoon.editor.back_to_settings");
+            int bw = c.uiWidth(label, size, true) + Math.round(40 * dp), bh = Math.round(38 * dp);
+            int bx = W / 2 - bw / 2, by = Math.round(14 * dp);
+            int pmx = mx * gs, pmy = my * gs;
+            boolean hov = pmx >= bx && pmx < bx + bw && pmy >= by && pmy < by + bh;
+            Glass.button(c, bx, by, bw, bh, label, true, hov, true, size);
+            modeButton = new Bounds(bx / gs, by / gs, Math.max(1, (bw + gs - 1) / gs), Math.max(1, (bh + gs - 1) / gs));
+
+            if (settings.editorHints.get()) {
+                // Split the hint at " · " into as many lines as needed to fit the screen.
+                int hs = UiFont.snap(Math.max(10f, 12 * dp));
+                List<String> lines = new ArrayList<>();
+                StringBuilder line = new StringBuilder();
+                for (String part : Tr.of("cobalmoon.editor.hint").split(" · ")) {
+                    String cand = line.isEmpty() ? part : line + " · " + part;
+                    if (!line.isEmpty() && c.uiWidth(cand, hs, false) > W - Math.round(80 * dp)) {
+                        lines.add(line.toString());
+                        line.setLength(0);
+                        line.append(part);
+                    } else {
+                        line.setLength(0);
+                        line.append(cand);
+                    }
+                }
+                lines.add(line.toString());
+                int w = 0;
+                for (String l : lines) w = Math.max(w, c.uiWidth(l, hs, false));
+                int pad = Math.round(14 * dp), lh = hs + Math.round(6 * dp);
+                w += pad * 2;
+                int h = lines.size() * lh + pad * 2 - Math.round(6 * dp), x = W / 2 - w / 2, y = H - h - Math.round(16 * dp);
+                Glass.panel(c, x, y, w, h, Math.round(12 * dp), Glass.WINDOW);
+                for (int i = 0; i < lines.size(); i++) {
+                    int lw = c.uiWidth(lines.get(i), hs, false);
+                    c.uiText(lines.get(i), W / 2 - lw / 2, y + pad + i * lh, hs, false, Glass.MUTED);
+                }
+            }
+        } finally {
+            c.pop();
         }
     }
 
@@ -457,10 +389,12 @@ public final class HudEditor {
                 return true;
             }
             picker = null; // click outside (or "Done") closes it
-            if (!panelsVisible || !(left.contains(mx, my) || right.contains(mx, my))) return true;
+            if (!panelsVisible) return true;
         }
+        if (panelsVisible) return menu.mouseClicked(mx, my, button);
         if (modeButton.contains(mx, my)) {
-            setLayoutMode(panelsVisible);
+            if (settings.menuSounds.get()) dev.cobalmoon.core.ui.MenuSound.click(true);
+            setLayoutMode(false);
             return true;
         }
         if (selected.size() == 1 && button == 0) {
@@ -474,21 +408,11 @@ public final class HudEditor {
                 return true;
             }
         }
-        for (Panel p : new Panel[]{left, right}) {
-            if (panelsVisible && p.contains(mx, my)) {
-                activePanel = p;
-                p.click(mx, my, button);
-                // A toggle in the left panel may change what is selectable.
-                if (p == left) rebuildRight();
-                return true;
-            }
-        }
         HudElement hit = elementAt(c, mx, my);
         if (hit == null) {
             if (!shift) {
                 selected.clear();
                 selectedModule = null;
-                rebuildRight();
             }
             return true;
         }
@@ -499,7 +423,6 @@ public final class HudEditor {
             selected.add(hit);
         }
         selectedModule = hit.owner();
-        rebuildRight();
         if (button == 0 && selected.contains(hit)) {
             dragging = true;
             dragLead = hit;
@@ -520,6 +443,7 @@ public final class HudEditor {
             picker.drag(mx, my);
             return true;
         }
+        if (panelsVisible) return menu.mouseDragged(mx, my);
         if (resizing != null && lastCanvas != null) {
             // Scale so the bottom-right corner follows the mouse; the top-left corner stays put.
             double sx = (mx - resizeStart.x()) / Math.max(1.0, resizeStart.w());
@@ -529,10 +453,6 @@ public final class HudEditor {
             l.setScale(resizeStartScale * factor);
             Bounds now = HudRenderer.bounds(resizing, lastCanvas, true);
             l.moveTo(resizeStart.x(), resizeStart.y(), now.w(), now.h(), screenW, screenH);
-            return true;
-        }
-        if (activePanel != null) {
-            activePanel.drag(mx);
             return true;
         }
         if (!dragging || lastCanvas == null) return false;
@@ -562,13 +482,10 @@ public final class HudEditor {
             pickerDrag = false;
             if (picker != null) picker.release();
         }
+        menu.mouseReleased();
         if (resizing != null) {
             dirty(resizing);
             resizing = null;
-        }
-        if (activePanel != null) {
-            activePanel.release();
-            activePanel = null;
         }
         if (dragging) {
             dragging = false;
@@ -580,7 +497,8 @@ public final class HudEditor {
     }
 
     public boolean mouseScrolled(double mx, double my, double amount) {
-        if (panelsVisible && (left.scroll(mx, my, amount) || right.scroll(mx, my, amount))) return true;
+        if (replay != null) return true;
+        if (panelsVisible) return menu.mouseScrolled(mx, my, amount);
         GuiCanvas c = lastCanvas;
         if (c == null) return false;
         HudElement hit = elementAt(c, mx, my);
@@ -600,9 +518,10 @@ public final class HudEditor {
 
     public boolean panelsVisible() { return panelsVisible; }
 
-    /** Characters typed while a text field has focus. */
+    /** Characters typed while a text field has focus (or, in the menu, to search). */
     public boolean charTyped(String text) {
-        return Widgets.TextField.type(text);
+        if (Widgets.TextField.type(text)) return true;
+        return replay == null && picker == null && panelsVisible && menu.charTyped(text);
     }
 
     public boolean keyPressed(int key, boolean shift) {
@@ -616,8 +535,16 @@ public final class HudEditor {
             picker = null;
             return true;
         }
+        if (panelsVisible) {
+            if (menu.keyPressed(key)) return true;
+            if (key == KEY_TAB) {
+                editLayout(menu.selectedModule());
+                return true;
+            }
+            return false;
+        }
         if (key == KEY_TAB) {
-            panelsVisible = !panelsVisible;
+            setLayoutMode(false);
             return true;
         }
         if (selected.isEmpty() || lastCanvas == null) return false;

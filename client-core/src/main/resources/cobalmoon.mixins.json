@@ -14,7 +14,14 @@
     "FireMixin",
     "FogMixin",
     "FovMixin",
-    "ShieldMixin"
+    "ShieldMixin",
+    "PlayerSkinWidgetAccessor",
+    "TitleScreenSwapMixin",
+    "PlayerSkinModelsAccessor",
+    "AbstractWidgetAccessor",
+    "ScreenBackgroundMixin",
+    "ButtonStyleMixin",
+    "SliderStyleMixin"
   ],
   "injectors": {
     "defaultRequire": 1

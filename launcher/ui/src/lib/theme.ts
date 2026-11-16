@@ -1,16 +1,16 @@
 // Launcher theme: overrides of the design-token CSS variables (--cm-color-*), with WCAG checks.
 
-/** Editable tokens and their Cobalmoon defaults (must match design-tokens/tokens.json). */
+/** Editable tokens and the launcher's cobalt defaults (must match the :root block of app.css). */
 export const THEME_TOKENS: Record<string, { label: string; value: string }> = {
-  night: { label: "Fondo", value: "#10182C" },
-  "night-sunken": { label: "Barra lateral", value: "#0B1120" },
-  "night-raised": { label: "Paneles", value: "#141D35" },
-  "night-overlay": { label: "Resaltado", value: "#222E4F" },
-  stone: { label: "Texto", value: "#E9EDF2" },
-  lunar: { label: "Texto secundario", value: "#7486B8" },
-  accent: { label: "Acento", value: "#52E0D0" },
-  "accent-strong": { label: "Acento intenso", value: "#7FF0E3" },
-  "on-accent": { label: "Texto sobre acento", value: "#10182C" },
+  night: { label: "Fondo", value: "#0B1020" },
+  "night-sunken": { label: "Barra lateral", value: "#070B16" },
+  "night-raised": { label: "Paneles", value: "#121A2E" },
+  "night-overlay": { label: "Resaltado", value: "#1B2641" },
+  stone: { label: "Texto", value: "#E7ECF5" },
+  lunar: { label: "Texto secundario", value: "#8B9AC0" },
+  accent: { label: "Acento", value: "#2E5BFF" },
+  "accent-strong": { label: "Acento intenso", value: "#3D66FF" },
+  "on-accent": { label: "Texto sobre acento", value: "#FFFFFF" },
 };
 
 const HEX = /^#[0-9a-fA-F]{6}$/;

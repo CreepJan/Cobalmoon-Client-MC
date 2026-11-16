@@ -49,6 +49,7 @@ async fn prepares_a_fabric_instance_with_cobalmoon() {
         source: None,
         managed: true,
         unsupported_loader: None,
+        last_played: None,
     };
     run_instance(&ctx, &inst).await;
 }

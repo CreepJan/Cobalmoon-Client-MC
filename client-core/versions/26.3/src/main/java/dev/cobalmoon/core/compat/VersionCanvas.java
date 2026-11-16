@@ -9,12 +9,12 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** {@link GuiCanvas} over 26.x's {@link GuiGraphicsExtractor}. */
-final class VersionCanvas implements GuiCanvas {
+public final class VersionCanvas implements GuiCanvas {
     private final GuiGraphicsExtractor g;
     private final Font font = Minecraft.getInstance().font;
     private float alpha = 1f;
 
-    VersionCanvas(GuiGraphicsExtractor g) {
+    public VersionCanvas(GuiGraphicsExtractor g) {
         this.g = g;
     }
 
@@ -54,6 +54,27 @@ final class VersionCanvas implements GuiCanvas {
     @Override public void endClip() { g.disableScissor(); }
     @Override public void nextLayer() { g.nextStratum(); }
     @Override public void item(net.minecraft.world.item.ItemStack stack, int x, int y) { g.item(stack, x, y); }
+    private static final java.util.Map<String, net.minecraft.resources.Identifier> TEXTURES = new java.util.HashMap<>();
+
+    @Override
+    public void image(String path, int x, int y, int w, int h, int texW, int texH, int argb) {
+        int c = GuiCanvas.mulAlpha(argb, alpha);
+        if ((c >>> 24) == 0) return;
+        var id = TEXTURES.computeIfAbsent(path, p -> net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", p));
+        g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, id, x, y, 0, 0, w, h, texW, texH, texW, texH, c);
+    }
+
+    @Override
+    public void uiText(String text, int x, int y, int size, boolean bold, int argb) {
+        int c = GuiCanvas.mulAlpha(argb, alpha);
+        if ((c >>> 24) > 3 && !text.isEmpty()) g.text(font, dev.cobalmoon.core.ui.UiFont.text(text, size, bold), x, y + dev.cobalmoon.core.ui.UiFont.baselineShift(size), c, false);
+    }
+
+    @Override
+    public int uiWidth(String text, int size, boolean bold) {
+        return font.width(dev.cobalmoon.core.ui.UiFont.text(text, size, bold));
+    }
+
     @Override public int screenWidth() { return g.guiWidth(); }
     @Override public int screenHeight() { return g.guiHeight(); }
 }

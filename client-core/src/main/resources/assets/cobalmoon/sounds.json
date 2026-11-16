@@ -1,8 +1,126 @@
 {
   "hitsound.custom": {
     "sounds": [
-      { "name": "minecraft:entity.arrow.hit_player", "type": "event" }
+      {
+        "name": "minecraft:entity.arrow.hit_player",
+        "type": "event"
+      }
     ],
     "subtitle": "cobalmoon.subtitle.hitsound"
+  },
+  "ui.hover_click": {
+    "sounds": [
+      {
+        "name": "minecraft:random/click_stereo",
+        "volume": 0.22,
+        "pitch": 1.85
+      }
+    ]
+  },
+  "ui.hover_shimmer": {
+    "sounds": [
+      {
+        "name": "minecraft:block/amethyst/resonate1",
+        "volume": 0.45,
+        "pitch": 1.5
+      },
+      {
+        "name": "minecraft:block/amethyst/resonate2",
+        "volume": 0.45,
+        "pitch": 1.5
+      },
+      {
+        "name": "minecraft:block/amethyst/resonate3",
+        "volume": 0.45,
+        "pitch": 1.5
+      },
+      {
+        "name": "minecraft:block/amethyst/resonate4",
+        "volume": 0.45,
+        "pitch": 1.5
+      }
+    ]
+  },
+  "ui.menu_hover": {
+    "sounds": [
+      {
+        "name": "minecraft:block/amethyst/step1",
+        "volume": 0.32,
+        "pitch": 1.9
+      },
+      {
+        "name": "minecraft:block/amethyst/step2",
+        "volume": 0.32,
+        "pitch": 1.9
+      },
+      {
+        "name": "minecraft:block/amethyst/step3",
+        "volume": 0.32,
+        "pitch": 1.9
+      },
+      {
+        "name": "minecraft:block/amethyst/step4",
+        "volume": 0.32,
+        "pitch": 1.9
+      },
+      {
+        "name": "minecraft:block/amethyst/step5",
+        "volume": 0.32,
+        "pitch": 1.9
+      },
+      {
+        "name": "minecraft:block/amethyst/step6",
+        "volume": 0.32,
+        "pitch": 1.9
+      }
+    ]
+  },
+  "ui.menu_click": {
+    "sounds": [
+      {
+        "name": "minecraft:block/amethyst_cluster/place1",
+        "volume": 0.42,
+        "pitch": 1.55
+      },
+      {
+        "name": "minecraft:block/amethyst_cluster/place2",
+        "volume": 0.42,
+        "pitch": 1.55
+      },
+      {
+        "name": "minecraft:block/amethyst_cluster/place3",
+        "volume": 0.42,
+        "pitch": 1.55
+      },
+      {
+        "name": "minecraft:block/amethyst_cluster/place4",
+        "volume": 0.42,
+        "pitch": 1.55
+      }
+    ]
+  },
+  "ui.menu_chime": {
+    "sounds": [
+      {
+        "name": "minecraft:block/amethyst/resonate1",
+        "volume": 0.32,
+        "pitch": 2
+      },
+      {
+        "name": "minecraft:block/amethyst/resonate2",
+        "volume": 0.32,
+        "pitch": 2
+      },
+      {
+        "name": "minecraft:block/amethyst/resonate3",
+        "volume": 0.32,
+        "pitch": 2
+      },
+      {
+        "name": "minecraft:block/amethyst/resonate4",
+        "volume": 0.32,
+        "pitch": 2
+      }
+    ]
   }
 }

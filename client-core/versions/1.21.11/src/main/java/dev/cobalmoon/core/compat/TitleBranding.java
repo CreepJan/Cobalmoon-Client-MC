@@ -22,7 +22,7 @@ public final class TitleBranding {
     public static void register(CobalmoonApi api) {
         String line = Branding.titleScreenLine(api.clientVersion(), api.minecraftVersion());
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
-            if (!(screen instanceof TitleScreen)) return;
+            if (!(screen instanceof TitleScreen) || screen instanceof CobalmoonTitleScreen) return; // ours draws its own logo
             ScreenEvents.afterRender(screen).register((s, graphics, mouseX, mouseY, delta) -> {
                 var font = Minecraft.getInstance().font;
                 int x = 6;

@@ -13,6 +13,10 @@ public enum Category {
     PERFORMANCE,
     /** Community Lua scripts (sandboxed, with permissions the player grants). */
     SCRIPTS,
+    /** PvP effects and feedback (hit colour, hit sounds…). */
+    COMBAT,
+    /** Movement helpers (toggle sprint…). */
+    MOVEMENT,
     OTHER;
 
     /** Translation key, e.g. {@code cobalmoon.category.hud}. */
