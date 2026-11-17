@@ -21,7 +21,7 @@ import java.util.Locale;
 /**
  * Turns raw game state into combat events: {@link Events.Attack} (fed by the attack mixin),
  * {@link Events.HitConfirmed} (the target's hurt animation started shortly after our attack),
- * {@link Events.PlayerHurt}, and server join/leave. It only observes; it never sends anything.
+ * {@link Events.PlayerHurt}, {@link Events.Kill} (something you hit recently died) and server join/leave. It only observes; it never sends anything.
  */
 public final class CombatTracker {
     /** Ticks an attack waits for the target's hurt animation before it counts as a miss. */
@@ -31,6 +31,10 @@ public final class CombatTracker {
 
     private final EventBus bus;
     private final List<Pending> pending = new ArrayList<>();
+    /** Entities whose hit was confirmed recently: id -> tick of the last confirmed hit. */
+    private final java.util.Map<Integer, Integer> recentlyHit = new java.util.HashMap<>();
+    /** A kill counts if the target dies within this many ticks of your last hit on it. */
+    static final int KILL_WINDOW_TICKS = 100;
     private int tick;
     private int lastOwnHurtTime;
     private boolean inWorld;
@@ -85,6 +89,7 @@ public final class CombatTracker {
             bus.post(new Events.ServerJoin(server));
         } else if (!nowInWorld && inWorld) {
             pending.clear();
+            recentlyHit.clear();
             bus.post(Events.ServerLeave.INSTANCE);
         }
         inWorld = nowInWorld;
@@ -99,8 +104,24 @@ public final class CombatTracker {
             Entity e = mc.level.getEntity(p.entityId);
             if (e instanceof LivingEntity le && le.hurtTime > p.hurtTimeBefore) {
                 bus.post(new Events.HitConfirmed(p.entityId, p.distance, p.critical, p.player));
+                recentlyHit.put(p.entityId, tick);
                 it.remove();
             } else if (tick - p.tick > CONFIRM_WINDOW_TICKS || e == null) {
+                it.remove();
+            }
+        }
+        checkKills(mc);
+    }
+
+    /** Posts {@link Events.Kill} once for each recently hit entity that is now dying. */
+    private void checkKills(Minecraft mc) {
+        for (var it = recentlyHit.entrySet().iterator(); it.hasNext(); ) {
+            var en = it.next();
+            Entity e = mc.level.getEntity(en.getKey());
+            if (e instanceof LivingEntity le && le.isDeadOrDying()) {
+                bus.post(new Events.Kill(le.getId(), le.getName().getString(), le.getX(), le.getY(), le.getZ(), le instanceof Player));
+                it.remove();
+            } else if (e == null || tick - en.getValue() > KILL_WINDOW_TICKS) {
                 it.remove();
             }
         }

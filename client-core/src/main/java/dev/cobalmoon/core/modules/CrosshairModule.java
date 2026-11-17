@@ -12,7 +12,7 @@ import dev.cobalmoon.api.setting.EnumSetting;
 import dev.cobalmoon.api.setting.NumberSetting;
 import dev.cobalmoon.api.theme.DefaultTokens;
 
-/** Replaces the vanilla crosshair with a fully configurable one (turquoise by default). */
+/** Replaces the vanilla crosshair with a fully configurable one (cobalt by default). */
 public final class CrosshairModule extends Module {
     public enum Style { CROSS, DOT, CROSS_DOT, T, SQUARE }
 
@@ -22,11 +22,15 @@ public final class CrosshairModule extends Module {
     final NumberSetting gap = setting(new NumberSetting("gap", "cobalmoon.setting.crosshair.gap", 2, 0, 12, 1));
     final NumberSetting thickness = setting(new NumberSetting("thickness", "cobalmoon.setting.crosshair.thickness", 1, 1, 5, 1));
     final ColorSetting color = setting(new ColorSetting("color", "cobalmoon.setting.crosshair.color", DefaultTokens.ACCENT));
+    final BooleanSetting rgb = setting(new BooleanSetting("rgb", "cobalmoon.setting.rgb", false));
+    final NumberSetting rgbSpeed = setting(new NumberSetting("rgb_speed", "cobalmoon.setting.rgb_speed", 6, 1, 20, 0.5));
     final BooleanSetting outline = setting(new BooleanSetting("outline", "cobalmoon.setting.crosshair.outline", true));
     final ColorSetting outlineColor = setting(new ColorSetting("outline_color", "cobalmoon.setting.crosshair.outline_color", 0xCC000000 | (DefaultTokens.NIGHT & 0xFFFFFF)));
 
     public CrosshairModule() {
         super("crosshair", "cobalmoon.module.crosshair", "cobalmoon.module.crosshair.desc", Category.VISUAL);
+        rgbSpeed.setHidden(!rgb.get());
+        rgb.onChange(v -> rgbSpeed.setHidden(!v));
     }
 
     /** Draws the crosshair centred at (cx, cy). */
@@ -46,7 +50,8 @@ public final class CrosshairModule extends Module {
         if (outline.get()) {
             for (int[] r : rects) c.fill(r[0] - 1, r[1] - 1, r[2] + 1, r[3] + 1, outlineColor.get());
         }
-        for (int[] r : rects) c.fill(r[0], r[1], r[2], r[3], color.get());
+        int fill = rgb.get() ? dev.cobalmoon.core.render.Rainbow.at(color.get(), rgbSpeed.get().floatValue(), 0) : color.get();
+        for (int[] r : rects) c.fill(r[0], r[1], r[2], r[3], fill);
     }
 
     private static int[] dot(int cx, int cy, int t) {

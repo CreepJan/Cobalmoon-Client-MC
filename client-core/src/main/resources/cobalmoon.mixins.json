@@ -21,7 +21,10 @@
     "AbstractWidgetAccessor",
     "ScreenBackgroundMixin",
     "ButtonStyleMixin",
-    "SliderStyleMixin"
+    "SliderStyleMixin",
+    "WeatherMixin",
+    "AtmosphereTimeMixin",
+    "SkyColorMixin"
   ],
   "injectors": {
     "defaultRequire": 1

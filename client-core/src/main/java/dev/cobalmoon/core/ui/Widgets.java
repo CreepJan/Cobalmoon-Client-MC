@@ -488,6 +488,9 @@ public final class Widgets {
 
         public static void blur() { focused = null; }
 
+        /** True while a text field has the keyboard. */
+        public static boolean active() { return focused != null; }
+
         /** Typed text for the focused field. */
         public static boolean type(String s) {
             if (focused == null) return false;

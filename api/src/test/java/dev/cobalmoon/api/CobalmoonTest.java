@@ -41,7 +41,9 @@ class CobalmoonTest {
     void defaultTokensMatchOfficialPalette() {
         assertEquals(0xFF10182C, DefaultTokens.NIGHT);
         assertEquals(0xFF7486B8, DefaultTokens.LUNAR);
-        assertEquals(0xFF52E0D0, DefaultTokens.ACCENT);
+        assertEquals(0xFF5B86FF, DefaultTokens.ACCENT); // cobalt
+        assertEquals(0x805B86FF, DefaultTokens.migrateAccent(0x8052E0D0)); // old turquoise saves move to cobalt, alpha kept
+        assertEquals(0xFF123456, DefaultTokens.migrateAccent(0xFF123456));
         assertEquals(0xFFE9EDF2, DefaultTokens.STONE);
         assertEquals(DefaultTokens.ACCENT, DefaultTokens.COLORS.get("accent"));
     }

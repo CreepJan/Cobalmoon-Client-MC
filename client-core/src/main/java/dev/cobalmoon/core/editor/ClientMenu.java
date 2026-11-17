@@ -59,10 +59,7 @@ public final class ClientMenu {
         String title() { return Tr.of("cobalmoon.menu.page." + name().toLowerCase(Locale.ROOT)); }
         String subtitle() { return Tr.of("cobalmoon.menu.page." + name().toLowerCase(Locale.ROOT) + ".sub"); }
 
-        /** Sections that are presented but have no features yet (no controls are shown for them). */
-        boolean pending() { return this == ATMOSPHERE || this == KILL_EFFECTS; }
-
-        boolean lists() { return !pending() && this != SETTINGS; }
+        boolean lists() { return this != SETTINGS; }
 
         boolean has(Module m) {
             Category c = m.category();
@@ -72,6 +69,8 @@ public final class ClientMenu {
                 case VISUAL -> c == Category.VISUAL;
                 case COMBAT -> c == Category.COMBAT || c == Category.TRAINING;
                 case MOVEMENT -> c == Category.MOVEMENT;
+                case ATMOSPHERE -> c == Category.ATMOSPHERE;
+                case KILL_EFFECTS -> c == Category.KILL_EFFECTS;
                 default -> false;
             };
         }
@@ -118,6 +117,9 @@ public final class ClientMenu {
     private final List<Area> areas = new ArrayList<>();
     private final Map<String, Float> scroll = new HashMap<>();
     private final Map<String, Float> scrollTarget = new HashMap<>();
+    private final Map<String, Float> scrollVelocity = new HashMap<>();
+    /** Spring that moves the content towards its target: critically damped, so it eases in and out without bouncing. */
+    private static final float SCROLL_STIFFNESS = 110f, SCROLL_DAMPING = 2f * (float) Math.sqrt(SCROLL_STIFFNESS);
     private final Map<String, Integer> scrollMax = new HashMap<>();
     private final Map<Object, Float> anim = new HashMap<>();
     private Hit sliding;
@@ -139,8 +141,7 @@ public final class ClientMenu {
         if (page != p) {
             page = p;
             filter = "all";
-            scrollTarget.put("grid", 0f);
-            scroll.put("grid", 0f);
+            jumpScroll("grid");
         }
         searchFocused = false;
         textFocus = null;
@@ -152,8 +153,7 @@ public final class ClientMenu {
         if (selected != m) elementIndex = 0;
         selected = m;
         textFocus = null;
-        scrollTarget.put("panel", 0f);
-        scroll.put("panel", 0f);
+        jumpScroll("panel");
         if (m != null) editor.selectModule(m);
     }
 
@@ -161,6 +161,36 @@ public final class ClientMenu {
 
     /** "Edit HUD" button of the header, in GUI units (for tests and for the editor's mode switch). */
     public Bounds editHudButton() { return editHudButton; }
+
+    /** Puts a scroll area back at the top at once (new page or panel), with no motion left over. */
+    private void jumpScroll(String id) {
+        scrollTarget.put(id, 0f);
+        scroll.put(id, 0f);
+        scrollVelocity.put(id, 0f);
+    }
+
+    /** Advances one scroll area towards its target with the spring, in small steps so any frame rate looks the same. */
+    private void stepScroll(String id, float target) {
+        float cur = scroll.getOrDefault(id, 0f), v = scrollVelocity.getOrDefault(id, 0f);
+        if (settings.reduceMotion.get()) {
+            cur = target;
+            v = 0f;
+        } else {
+            float left = dt;
+            while (left > 0f) {
+                float h = Math.min(left, 1f / 240f);
+                v += (SCROLL_STIFFNESS * (target - cur) - SCROLL_DAMPING * v) * h;
+                cur += v * h;
+                left -= h;
+            }
+            if (Math.abs(target - cur) < 0.3f && Math.abs(v) < 4f) {
+                cur = target;
+                v = 0f;
+            }
+        }
+        scroll.put(id, cur);
+        scrollVelocity.put(id, v);
+    }
 
     // ---- metrics helpers ------------------------------------------------------------------
 
@@ -228,13 +258,7 @@ public final class ClientMenu {
         lastFrame = now;
         hits.clear();
         areas.clear();
-        for (var e : scrollTarget.entrySet()) {
-            float cur = scroll.getOrDefault(e.getKey(), 0f);
-            float t = e.getValue();
-            cur = settings.reduceMotion.get() ? t : cur + (t - cur) * (1f - (float) Math.exp(-dt * 18f));
-            if (Math.abs(t - cur) < 0.5f) cur = t;
-            scroll.put(e.getKey(), cur);
-        }
+        for (var e : scrollTarget.entrySet()) stepScroll(e.getKey(), e.getValue());
         if (selected != null && !modules.all().contains(selected)) selected = null;
         panelT = anim("panel", selected != null);
 
@@ -358,12 +382,7 @@ public final class ClientMenu {
         int size = fs(14);
         int tx = x + d(14) + is + d(12);
         int right = x + w - d(10);
-        if (pg.pending()) {
-            String tag = Tr.of("cobalmoon.menu.soon");
-            int tw = c.uiWidth(tag, fs(10), true) + Math.max(5, fs(10) / 2) * 2;
-            Glass.tag(c, right - tw, y + (h - fs(10) - Math.max(4, fs(10) / 2)) / 2, tag, fs(10), WARN);
-            right -= tw + d(6);
-        } else if (pg != Page.SETTINGS) {
+        if (pg != Page.SETTINGS) {
             int on = 0, all = 0;
             for (Module m : modules.all()) if (pg.has(m)) { all++; if (m.isEnabled()) on++; }
             String cnt = on + "/" + all;
@@ -440,10 +459,6 @@ public final class ClientMenu {
         text(c, Glass.ellipsize(c, page.subtitle(), titleW, fs(13), false), ix, ty + fs(26) + d(4), fs(13), false, MUTED);
         ty += Math.max(bh, fs(26) + fs(13) + d(6)) + d(18);
 
-        if (page.pending()) {
-            drawPending(c, ix, ty, iw, y + h - ty - p);
-            return;
-        }
         if (page == Page.SETTINGS) {
             drawSettingsPage(c, ix, ty, iw, y + h - ty - p + d(6));
             return;
@@ -710,56 +725,6 @@ public final class ClientMenu {
         return h;
     }
 
-    // ---- pending sections -----------------------------------------------------------------
-
-    private void drawPending(GuiCanvas c, int x, int y, int w, int h) {
-        String key = "cobalmoon.menu." + (page == Page.ATMOSPHERE ? "atmosphere" : "kill_effects");
-        float off = beginScroll(c, "pending", x - d(8), y - d(6), w + d(16), h + d(6));
-        int yy = y - Math.round(off), start = yy;
-        int p = d(22);
-        // hero card
-        List<String> body = Glass.wrap(c, Tr.of(key + ".body"), w - 2 * p, fs(13), false, 6);
-        int heroH = p * 2 + fs(20) + d(12) + body.size() * (fs(13) + d(6)) + d(4);
-        RoundRect.glow(c, x, yy, w, heroH, d(16), COBALT, 0.35f, Math.max(3, d(6)));
-        Glass.panel(c, x, yy, w, heroH, d(16), 0x80203A7C);
-        int ty = yy + p;
-        int is = d(22);
-        icon(c, page, x + p, ty, is, SKY);
-        int hx = x + p + is + d(12);
-        text(c, page.title(), hx, ty + (is - fs(20)) / 2, fs(20), true, TEXT);
-        Glass.tag(c, hx + c.uiWidth(page.title(), fs(20), true) + d(12), ty + (is - fs(11) - Math.max(4, fs(11) / 2)) / 2,
-                Tr.of("cobalmoon.menu.pending"), fs(11), WARN);
-        ty += Math.max(is, fs(20)) + d(12);
-        for (String l : body) {
-            text(c, l, x + p, ty, fs(13), false, MUTED);
-            ty += fs(13) + d(6);
-        }
-        yy += heroH + d(18);
-
-        text(c, Tr.of("cobalmoon.menu.planned").toUpperCase(Locale.ROOT), x, yy, fs(10), true, FAINT);
-        yy += fs(10) + d(10);
-        int gap = d(12);
-        int cols = Math.max(1, Math.min(2, (w + gap) / (d(320) + gap)));
-        int cw = (w - gap * (cols - 1)) / cols, ch = d(96);
-        for (int i = 0; i < 4; i++) {
-            int cx = x + (i % cols) * (cw + gap), cy0 = yy + (i / cols) * (ch + gap);
-            Glass.panel(c, cx, cy0, cw, ch, d(12), 0x50182A5E, BORDER);
-            int q = d(16);
-            String name = Tr.of(key + ".f" + (i + 1));
-            String tag = Tr.of("cobalmoon.menu.pending");
-            int tagW = c.uiWidth(tag, fs(10), true) + Math.max(5, fs(10) / 2) * 2;
-            text(c, Glass.ellipsize(c, name, cw - 2 * q - tagW - d(8), fs(14), true), cx + q, cy0 + q, fs(14), true, TEXT);
-            Glass.tag(c, cx + cw - q - tagW, cy0 + q, tag, fs(10), WARN);
-            int ly = cy0 + q + fs(14) + d(8);
-            for (String l : Glass.wrap(c, Tr.of(key + ".f" + (i + 1) + ".desc"), cw - 2 * q, fs(12), false, 2)) {
-                text(c, l, cx + q, ly, fs(12), false, MUTED);
-                ly += fs(12) + d(4);
-            }
-        }
-        yy += ((4 + cols - 1) / cols) * (ch + gap);
-        endScroll(c, "pending", yy - start, y - d(6), h + d(6), x + w + d(4));
-    }
-
     // ---- settings page --------------------------------------------------------------------
 
     private void drawSettingsPage(GuiCanvas c, int x, int y, int w, int h) {
@@ -964,6 +929,13 @@ public final class ClientMenu {
             }
             colorRow(c, Tr.of("cobalmoon.editor.text_color"), () -> l.textColor, v -> { l.textColor = v; dirty.run(); });
             colorRow(c, Tr.of("cobalmoon.editor.accent_color"), () -> l.accentColor, v -> { l.accentColor = v; dirty.run(); });
+            toggleRow(c, Tr.of("cobalmoon.setting.rgb"), l.rgb, () -> { l.rgb = !l.rgb; dirty.run(); }, el.id() + ".rgb");
+            if (l.rgb) {
+                toggleRow(c, Tr.of("cobalmoon.setting.rgb_text"), l.rgbText, () -> { l.rgbText = !l.rgbText; dirty.run(); }, el.id() + ".rgb_text");
+                sliderRow(c, Tr.of("cobalmoon.setting.rgb_speed"), String.format(Locale.ROOT, "%.1f s", l.rgbSpeed),
+                        (l.rgbSpeed - HudLayout.MIN_RGB_SECONDS) / (HudLayout.MAX_RGB_SECONDS - HudLayout.MIN_RGB_SECONDS),
+                        f -> { l.setRgbSpeed((float) (HudLayout.MIN_RGB_SECONDS + f * (HudLayout.MAX_RGB_SECONDS - HudLayout.MIN_RGB_SECONDS))); dirty.run(); });
+            }
             toggleRow(c, Tr.of("cobalmoon.editor.shadow"), l.shadow, () -> { l.shadow = !l.shadow; dirty.run(); }, el.id() + ".shadow");
         }
 
@@ -1284,7 +1256,7 @@ public final class ClientMenu {
         for (Area a : areas) {
             if (px >= a.x && px < a.x + a.w && py >= a.y && py < a.y + a.h) {
                 float max = scrollMax.getOrDefault(a.id, 0);
-                float t = scrollTarget.getOrDefault(a.id, 0f) - (float) amount * d(56);
+                float t = scrollTarget.getOrDefault(a.id, 0f) - (float) amount * d(90);
                 scrollTarget.put(a.id, Math.max(0, Math.min(max, t)));
                 return true;
             }

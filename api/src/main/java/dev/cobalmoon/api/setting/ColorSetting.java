@@ -38,6 +38,10 @@ public final class ColorSetting extends Setting<Integer> {
     @Override
     public void fromJson(Object json) {
         Integer parsed = json instanceof String s ? parseHex(s) : null;
+        // A setting whose default is the accent and that still holds the old turquoise accent follows it to cobalt.
+        if (parsed != null && (defaultValue() & 0xFFFFFF) == (dev.cobalmoon.api.theme.DefaultTokens.ACCENT & 0xFFFFFF)) {
+            parsed = dev.cobalmoon.api.theme.DefaultTokens.migrateAccent(parsed);
+        }
         set(parsed != null ? parsed : defaultValue());
     }
 }

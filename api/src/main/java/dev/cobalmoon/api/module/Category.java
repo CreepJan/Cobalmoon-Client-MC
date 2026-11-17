@@ -17,6 +17,10 @@ public enum Category {
     COMBAT,
     /** Movement helpers (toggle sprint…). */
     MOVEMENT,
+    /** Client-only look of the world: time of day, weather, sky colour, ambient particles. */
+    ATMOSPHERE,
+    /** Effects when you eliminate something you hit (lightning, particles, sound, notice). */
+    KILL_EFFECTS,
     OTHER;
 
     /** Translation key, e.g. {@code cobalmoon.category.hud}. */

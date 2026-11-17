@@ -108,17 +108,45 @@ public final class VisualModules {
         private final NumberSetting pitch = setting(new NumberSetting("pitch", "cobalmoon.setting.hitsounds.pitch", 1.0, 0.5, 2, 0.05));
         private final BooleanSetting playersOnly = setting(new BooleanSetting("players_only", "cobalmoon.setting.hitsounds.players_only", true));
         private final BooleanSetting critPitch = setting(new BooleanSetting("crit_pitch", "cobalmoon.setting.hitsounds.crit_pitch", true));
+        private final BooleanSetting comboPitch = setting(new BooleanSetting("combo_pitch", "cobalmoon.setting.hitsounds.combo_pitch", false));
+        private final NumberSetting comboStep = setting(new NumberSetting("combo_step", "cobalmoon.setting.hitsounds.combo_step", 0.06, 0.01, 0.25, 0.01));
+        private final NumberSetting comboMax = setting(new NumberSetting("combo_max", "cobalmoon.setting.hitsounds.combo_max", 2.0, 1.0, 2.0, 0.05));
+        /** Same combo rule as the Combo HUD: hits in a row on one target, without being hit back. */
+        private final CombatHudModules.ComboCounter combo = new CombatHudModules.ComboCounter();
+        private static final long COMBO_TIMEOUT_NANOS = 3_000_000_000L;
 
         /** Resource packs can replace this sound (assets/cobalmoon/sounds.json → "hitsound.custom"). */
         static final SoundEvent CUSTOM = SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("cobalmoon", "hitsound.custom"));
 
         public Hitsounds() {
             super("hitsounds", "cobalmoon.module.hitsounds", "cobalmoon.module.hitsounds.desc", Category.COMBAT);
+            comboStep.setHidden(!comboPitch.get());
+            comboMax.setHidden(!comboPitch.get());
+            comboPitch.onChange(v -> {
+                comboStep.setHidden(!v);
+                comboMax.setHidden(!v);
+            });
+            on(Events.PlayerHurt.class, e -> combo.reset());
+            on(Events.ServerLeave.class, e -> combo.reset());
             on(Events.HitConfirmed.class, e -> {
                 if (playersOnly.get() && !e.targetIsPlayer()) return;
+                long now = System.nanoTime();
+                combo.hit(e.entityId(), now, COMBO_TIMEOUT_NANOS);
                 float p = pitch.get().floatValue() * (critPitch.get() && e.critical() ? 1.25f : 1f);
+                if (comboPitch.get()) {
+                    p = comboPitch(p, combo.value(now, COMBO_TIMEOUT_NANOS), comboStep.get().floatValue(), comboMax.get().floatValue());
+                }
                 Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(event(sound.get()), p, volume.get().floatValue()));
             });
+        }
+
+        /**
+         * Pitch for the {@code combo}-th hit in a row: the first hit plays at {@code base}, each next one
+         * {@code step} higher, never above {@code max} (Minecraft plays at most 2.0) nor below the base. Pure; tested.
+         */
+        public static float comboPitch(float base, int combo, float step, float max) {
+            float p = base + Math.max(0, combo - 1) * step;
+            return Math.max(base, Math.min(Math.max(base, max), p));
         }
 
         static SoundEvent event(Sound s) {

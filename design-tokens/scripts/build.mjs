@@ -62,6 +62,18 @@ ${motion.join("\n")}
 ${keys.join("\n")}
         COLORS = Collections.unmodifiableMap(m);
     }
+
+    /** The accent colours before they became cobalt (Cobalmoon 1.0, turquoise). */
+    public static final int LEGACY_ACCENT = 0xFF52E0D0;
+    public static final int LEGACY_ACCENT_STRONG = 0xFF7FF0E3;
+
+    /** A saved colour that still holds an old turquoise default becomes the current one (alpha kept). */
+    public static int migrateAccent(int argb) {
+        int rgb = argb & 0xFFFFFF;
+        if (rgb == (LEGACY_ACCENT & 0xFFFFFF)) return (argb & 0xFF000000) | (ACCENT & 0xFFFFFF);
+        if (rgb == (LEGACY_ACCENT_STRONG & 0xFFFFFF)) return (argb & 0xFF000000) | (ACCENT_STRONG & 0xFFFFFF);
+        return argb;
+    }
 }
 `;
 }
@@ -90,7 +102,7 @@ ${rows.join("\n")}
 |---|---|---|---|
 ${contrast.join("\n")}
 
-Rule of thumb: text on a turquoise (\`accent\`) surface is always \`on-accent\` (night blue), never stone.
+Rule of thumb: text on a cobalt (\`accent\`) surface is always \`on-accent\` (night blue), never stone.
 `;
 }
 

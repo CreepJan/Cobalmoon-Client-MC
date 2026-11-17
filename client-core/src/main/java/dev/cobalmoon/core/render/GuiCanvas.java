@@ -40,6 +40,29 @@ public interface GuiCanvas extends HudCanvas {
      */
     void image(String path, int x, int y, int w, int h, int texW, int texH, int argb);
 
+    /** Vertical gradient from {@code top} to {@code bottom}; falls back to one fill per row. */
+    default void gradient(int x1, int y1, int x2, int y2, int top, int bottom) {
+        int h = y2 - y1;
+        for (int i = 0; i < h; i++) {
+            float t = h == 1 ? 0f : i / (float) (h - 1);
+            int c = 0;
+            for (int sh = 0; sh <= 24; sh += 8) {
+                int a = (top >>> sh) & 0xFF, b = (bottom >>> sh) & 0xFF;
+                c |= Math.round(a + (b - a) * t) << sh;
+            }
+            fill(x1, y1 + i, x2, y1 + i + 1, c);
+        }
+    }
+
+    /** Whether {@link #imageRegion} draws (false for canvases without a GPU, e.g. in unit tests). */
+    default boolean canDrawTextures() { return false; }
+
+    /**
+     * Draws the {@code rw×rh} region at (u, v) of a Cobalmoon texture ({@code texW×texH}) into (x, y, w, h),
+     * tinted by {@code argb}. Does nothing unless {@link #canDrawTextures()}.
+     */
+    default void imageRegion(String path, int x, int y, int w, int h, int u, int v, int rw, int rh, int texW, int texH, int argb) {}
+
     /**
      * Draws text in Cobalmoon's interface font (Inter) at {@code size} pixels of the current coordinate space —
      * meant for the menu, which draws in real pixels (see {@link dev.cobalmoon.core.ui.UiFont}).

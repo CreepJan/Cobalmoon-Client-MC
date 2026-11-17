@@ -21,7 +21,7 @@ Todo lo de esta página funciona **en tu PC**: no hay servidores de Cobalmoon y 
 
 *Análisis de peleas → Ver repeticiones* abre, dentro del editor, un mapa visto desde arriba de las últimas 10 peleas:
 
-- **Recorridos:** el tuyo en turquesa y el del rival en rojo, muestreados 10 veces por segundo, con una flecha que indica hacia dónde miras.
+- **Recorridos:** el tuyo en el color de acento (cobalto) y el del rival en rojo, muestreados 10 veces por segundo, con una flecha que indica hacia dónde miras.
 - **Marcadores de golpe:** turquesa donde acertaste y rojo donde te dieron, también señalados en la línea de tiempo.
 - **Controles:** `Espacio` reproduce o pausa, arrastra la barra para moverte por la pelea, `←`/`→` cambian de pelea y `Esc` cierra.
 

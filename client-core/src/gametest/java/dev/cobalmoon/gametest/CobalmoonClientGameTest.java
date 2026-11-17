@@ -102,6 +102,21 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(10); // let the fade-in finish
             ctx.takeScreenshot("cobalmoon-editor");
 
+            // 3a. Menu cost: draw calls and CPU time per frame (logged as MENU-PERF), with the settings panel open.
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.select(module("fps"));
+                CountingCanvas counter = new CountingCanvas(mc);
+                for (int i = 0; i < 5; i++) menu.render(counter, 100, 100); // warm up
+                counter.reset();
+                long t0 = System.nanoTime();
+                int frames = 60;
+                for (int i = 0; i < frames; i++) menu.render(counter, 100, 100);
+                double ms = (System.nanoTime() - t0) / 1e6 / frames;
+                dev.cobalmoon.core.CobalmoonClient.LOG.info("MENU-PERF fills/frame={} texts/frame={} images/frame={} cpu={} ms/frame",
+                        counter.fills / frames, counter.texts / frames, counter.images / frames, String.format(java.util.Locale.ROOT, "%.2f", ms));
+                menu.select(null);
+            });
             // 3b. The glass client menu: contextual panel, sections, pending pages and search.
             ctx.runOnClient(mc -> {
                 var menu = Platform.currentEditor().menu();
@@ -121,12 +136,14 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
                 ctx.waitTicks(8);
                 ctx.takeScreenshot("cobalmoon-menu-" + pg.name().toLowerCase(java.util.Locale.ROOT));
             }
-            ctx.runOnClient(mc -> {
-                HudEditor ed = Platform.currentEditor();
-                ed.menu().setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
-                for (String ch : new String[]{"s", "p", "r", "i", "n", "t"}) ed.charTyped(ch);
-                check(ed.menu().searchText().equals("sprint"), "typing goes to the search box: " + ed.menu().searchText());
-            });
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES));
+            ctx.waitTicks(2);
+            // On 26.x SDL sends typed characters only while text input is on: the menu must turn it on.
+            check(ctx.computeOnClient(CobalmoonClientGameTest::textInputOn), "text input is on while the menu is open");
+            ctx.getInput().typeChars("sprint"); // through Minecraft's keyboard handling, like real typing
+            ctx.waitTicks(2);
+            check(ctx.computeOnClient(mc -> Platform.currentEditor().menu().searchText().equals("sprint")),
+                    "typing goes to the search box: " + ctx.computeOnClient(mc -> Platform.currentEditor().menu().searchText()));
             ctx.waitTicks(4);
             ctx.takeScreenshot("cobalmoon-menu-search");
             ctx.runOnClient(mc -> {
@@ -356,8 +373,74 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         var server = world.getServer();
         var fights = (dev.cobalmoon.core.modules.FightAnalysisModule) module("fight_analysis");
 
-        // --- Fight analysis: a fight against a mob (enabled for the test), ended by the target dying.
+        // --- Atmosphere: locked sunset, cobalt sky, stardust; then a visual storm (client only).
         ctx.runOnClient(mc -> {
+            module("time_of_day").setting("preset").fromJson("SUNSET");
+            module("visual_weather").setting("mode").fromJson("CLEAR");
+            for (String id : List.of("time_of_day", "visual_weather", "sky_color", "ambient_particles")) module(id).setEnabled(true);
+        });
+        ctx.waitTicks(40);
+        ctx.takeScreenshot("cobalmoon-atmosphere");
+        ctx.runOnClient(mc -> module("visual_weather").setting("mode").fromJson("STORM"));
+        ctx.waitTicks(20);
+        check(ctx.computeOnClient(mc -> mc.level.getRainLevel(1f) == 1f && mc.level.getThunderLevel(1f) == 1f),
+                "visual storm on the client world");
+        check(ctx.computeOnClient(mc -> !mc.getSingleplayerServer().overworld().isRaining()), "server weather untouched");
+        ctx.takeScreenshot("cobalmoon-atmosphere-storm");
+        ctx.runOnClient(mc -> {
+            for (String id : List.of("time_of_day", "visual_weather", "sky_color", "ambient_particles")) module(id).setEnabled(false);
+        });
+
+        // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
+        HudElement rgbFps = module("fps").hudElements().get(0);
+        int savedAccent = ctx.computeOnClient(mc -> {
+            rgbFps.layout().rgb = true;
+            rgbFps.layout().rgbText = true;
+            rgbFps.layout().setRgbSpeed(2f);
+            module("crosshair").setting("rgb").fromJson(true);
+            return rgbFps.layout().accentColor;
+        });
+        ctx.waitTicks(10);
+        ctx.takeScreenshot("cobalmoon-rgb");
+        check(ctx.computeOnClient(mc -> rgbFps.layout().accentColor == savedAccent), "RGB mode leaves the saved accent colour alone");
+        ctx.runOnClient(mc -> {
+            rgbFps.layout().rgb = false;
+            rgbFps.layout().rgbText = false;
+            module("crosshair").setting("rgb").fromJson(false);
+        });
+
+        // --- Inventory HUD and music HUD (fed a known track so the result is the same on every machine).
+        server.runCommand("give @p minecraft:golden_apple 12");
+        server.runCommand("give @p minecraft:ender_pearl 16");
+        server.runCommand("give @p minecraft:cobblestone 128");
+        server.runCommand("give @p minecraft:bow");
+        ctx.runOnClient(mc -> {
+            module("inventory_hud").setEnabled(true);
+            module("music_hud").setEnabled(true);
+        });
+        ctx.waitTicks(5);
+        ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(
+                "{\"ok\":true,\"title\":\"A very long song title that has to scroll sideways\",\"artist\":\"Cobalmoon\",\"album\":\"\","
+                        + "\"app\":\"Spotify.exe\",\"pos\":84000,\"dur\":215000,\"updated\":0,\"playing\":true,\"key\":\"t\",\"cover\":\"\"}")
+                .getAsJsonObject()));
+        ctx.waitTicks(2);
+        check(ctx.computeOnClient(mc -> module("music_hud").hudElements().get(0).isVisible()), "music HUD shows the playing track");
+        check(ctx.computeOnClient(mc -> module("inventory_hud").hudElements().get(0).isVisible()), "inventory HUD visible");
+        ctx.takeScreenshot("cobalmoon-inventory-music");
+        ctx.runOnClient(mc -> {
+            module("inventory_hud").setEnabled(false);
+            module("music_hud").setEnabled(false);
+        });
+        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().track() == null), "music reader stops with the module");
+
+        // --- Kill effects (for mobs too, in the test) and fight analysis: a fight against a mob, ended by the target dying.
+        var kills = new java.util.concurrent.CopyOnWriteArrayList<dev.cobalmoon.api.event.Events.Kill>();
+        ctx.runOnClient(mc -> {
+            Cobalmoon.api().events().subscribe(dev.cobalmoon.api.event.Events.Kill.class, kills::add);
+            for (String id : List.of("kill_lightning", "kill_burst", "kill_sound", "kill_notice")) {
+                module(id).setting("players_only").fromJson(false);
+                module(id).setEnabled(true);
+            }
             fights.setting("mobs").fromJson(true);
             fights.setting("timeout").fromJson(3.0);
         });
@@ -370,7 +453,16 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(12);
         }
         server.runCommand("kill @e[type=minecraft:villager]");
-        ctx.waitTicks(80); // death animation or timeout ends the fight
+        ctx.waitTicks(2);
+        check(!kills.isEmpty(), "killing the hit villager posted a Kill event");
+        // The bolt lives only a few ticks (vanilla picks how many at random), so check that it was spawned.
+        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.KillEffectModules.lastBoltId() != 0), "visual lightning bolt spawned");
+        check(ctx.computeOnClient(mc -> module("kill_notice").hudElements().get(0).isVisible()), "kill notice shown");
+        ctx.takeScreenshot("cobalmoon-kill-effects");
+        ctx.runOnClient(mc -> {
+            for (String id : List.of("kill_lightning", "kill_burst", "kill_sound", "kill_notice")) module(id).setEnabled(false);
+        });
+        ctx.waitTicks(77); // death animation or timeout ends the fight
         var latest = ctx.computeOnClient(mc -> fights.history().latest());
         check(latest != null && latest.hits() >= 1 && latest.track().size() > 2,
                 "fight recorded with hits and a replay track: " + latest);
@@ -543,6 +635,23 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
     private static int pickerX(dev.cobalmoon.core.ui.ColorPicker p) { return p.bounds()[0]; }
 
     private static int pickerY(dev.cobalmoon.core.ui.ColorPicker p) { return p.bounds()[1]; }
+
+    /**
+     * 26.x: whether SDL text input is on (TextInputManager.textInputEnabled). 1.21.11 (GLFW) always delivers
+     * characters and has no such manager, so it counts as on there.
+     */
+    private static boolean textInputOn(net.minecraft.client.Minecraft mc) {
+        try {
+            Object manager = mc.getClass().getMethod("textInputManager").invoke(mc);
+            var field = manager.getClass().getDeclaredField("textInputEnabled");
+            field.setAccessible(true);
+            return field.getBoolean(manager);
+        } catch (NoSuchMethodException e) {
+            return true;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot read text input state", e);
+        }
+    }
 
     private static Module module(String id) {
         return Cobalmoon.api().modules().get(id).orElseThrow(() -> new AssertionError("missing module " + id));

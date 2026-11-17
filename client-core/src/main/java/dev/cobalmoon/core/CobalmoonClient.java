@@ -88,6 +88,8 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new StatusHudModules.Potions());
         modules.register(new StatusHudModules.Cooldown());
         modules.register(new StatusHudModules.Timers());
+        modules.register(new dev.cobalmoon.core.modules.ExtraHudModules.Inventory());
+        modules.register(new dev.cobalmoon.core.modules.ExtraHudModules.Music());
         // Visual
         crosshair = modules.register(new CrosshairModule());
         ZoomModule zoom = modules.register(new ZoomModule());
@@ -98,6 +100,14 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new VisualModules.NoFog());
         modules.register(new VisualModules.Particles());
         modules.register(new VisualModules.Hitsounds());
+        modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.TimeOfDay());
+        modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.Weather());
+        modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.SkyColor());
+        modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.AmbientParticles());
+        modules.register(new dev.cobalmoon.core.modules.KillEffectModules.Lightning());
+        modules.register(new dev.cobalmoon.core.modules.KillEffectModules.Burst());
+        modules.register(new dev.cobalmoon.core.modules.KillEffectModules.Sound());
+        modules.register(new dev.cobalmoon.core.modules.KillEffectModules.Notice());
         // Gameplay
         modules.register(new GameplayModules.ToggleSprint());
         GameplayModules.HotbarBinds hotbar = modules.register(new GameplayModules.HotbarBinds());

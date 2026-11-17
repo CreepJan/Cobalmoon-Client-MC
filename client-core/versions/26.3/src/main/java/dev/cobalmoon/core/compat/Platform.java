@@ -68,4 +68,9 @@ public final class Platform {
     public static void openEditor(HudEditor editor) {
         Minecraft.getInstance().gui.setScreen(new EditorScreen(editor));
     }
+
+    /** The lightning bolt entity type (moved to EntityTypes in 26.x). */
+    public static net.minecraft.world.entity.EntityType<net.minecraft.world.entity.LightningBolt> lightningBolt() {
+        return net.minecraft.world.entity.EntityTypes.LIGHTNING_BOLT;
+    }
 }

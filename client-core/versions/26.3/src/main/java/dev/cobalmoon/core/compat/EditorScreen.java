@@ -27,7 +27,20 @@ public final class EditorScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        syncTextInput();
         editor.render(new VersionCanvas(g), mouseX, mouseY);
+    }
+
+    /** SDL only sends typed characters while text input is on, so follow what the editor needs. */
+    private boolean textInput;
+
+    private void syncTextInput() {
+        boolean want = editor.wantsTextInput();
+        if (want == textInput) return;
+        var manager = net.minecraft.client.Minecraft.getInstance().textInputManager();
+        if (want) manager.startTextInput(this);
+        else manager.stopTextInput(this);
+        textInput = want;
     }
 
     /** The client menu sits on the softly blurred world; the layout view keeps the game sharp to place the HUD. */
@@ -67,7 +80,14 @@ public final class EditorScreen extends Screen {
         return editor.charTyped(e.codepointAsString()) || super.charTyped(e);
     }
 
-    @Override public void removed() { editor.close(); }
+    @Override
+    public void removed() {
+        if (textInput) {
+            net.minecraft.client.Minecraft.getInstance().textInputManager().stopTextInput(this);
+            textInput = false;
+        }
+        editor.close();
+    }
 
     @Override public boolean isPauseScreen() { return false; }
 }

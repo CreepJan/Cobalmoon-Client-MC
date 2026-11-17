@@ -122,5 +122,14 @@
         "pitch": 2
       }
     ]
+  },
+  "killsound.custom": {
+    "sounds": [
+      {
+        "name": "minecraft:entity.player.levelup",
+        "type": "event"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.killsound"
   }
 }

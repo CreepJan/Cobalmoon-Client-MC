@@ -518,6 +518,15 @@ public final class HudEditor {
 
     public boolean panelsVisible() { return panelsVisible; }
 
+    /**
+     * Whether typed characters are wanted: in the menu (typing searches, or fills a text setting) and while a
+     * text field has focus. On 26.x the screen turns SDL text input on only while this is true; without it
+     * SDL sends no characters at all.
+     */
+    public boolean wantsTextInput() {
+        return replay == null && (panelsVisible || Widgets.TextField.active());
+    }
+
     /** Characters typed while a text field has focus (or, in the menu, to search). */
     public boolean charTyped(String text) {
         if (Widgets.TextField.type(text)) return true;

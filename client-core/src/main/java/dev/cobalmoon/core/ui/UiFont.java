@@ -48,6 +48,25 @@ public final class UiFont {
         return Math.round(snap(size) * 0.83f) - 7;
     }
 
+    /** Widths measured recently: the menu asks for the same strings every frame. */
+    private static final Map<String, Integer> WIDTHS = new java.util.LinkedHashMap<>(512, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Integer> e) { return size() > 4096; }
+    };
+
+    /** Width of {@code text} at {@code size}, measured once with {@code measure} and then remembered. */
+    public static int cachedWidth(String text, int size, boolean bold, java.util.function.IntSupplier measure) {
+        String key = (bold ? "b" : "r") + snap(size) + "|" + text;
+        Integer w = WIDTHS.get(key);
+        if (w == null) {
+            w = measure.getAsInt();
+            WIDTHS.put(key, w);
+        }
+        return w;
+    }
+
+    /** Forgets measured widths (after a resource reload the font may differ). */
+    public static void clearCache() { WIDTHS.clear(); }
+
     public static Component text(String text, int size, boolean bold) {
         return Component.literal(text).withStyle(style(size, bold));
     }

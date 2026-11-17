@@ -29,6 +29,13 @@ public final class HudLayout {
     public int textColor = DefaultTokens.STONE;
     public int accentColor = DefaultTokens.ACCENT;
     public boolean shadow = true;
+    /** RGB mode: the accent colour cycles smoothly through the rainbow (alpha is kept). */
+    public boolean rgb = false;
+    /** In RGB mode, the text colour cycles too. */
+    public boolean rgbText = false;
+    /** Seconds for a full turn of the rainbow in RGB mode. */
+    public float rgbSpeed = 6f;
+    public static final float MIN_RGB_SECONDS = 1f, MAX_RGB_SECONDS = 20f;
 
     public HudLayout(Anchor anchor, int offsetX, int offsetY) {
         this.anchor = anchor;
@@ -53,6 +60,13 @@ public final class HudLayout {
         textColor = o.textColor;
         accentColor = o.accentColor;
         shadow = o.shadow;
+        rgb = o.rgb;
+        rgbText = o.rgbText;
+        rgbSpeed = o.rgbSpeed;
+    }
+
+    public void setRgbSpeed(float seconds) {
+        rgbSpeed = Math.round(Math.max(MIN_RGB_SECONDS, Math.min(MAX_RGB_SECONDS, seconds)) * 4f) / 4f;
     }
 
     public void setScale(float s) {
@@ -109,6 +123,9 @@ public final class HudLayout {
         m.put("textColor", ColorSetting.toHex(textColor));
         m.put("accentColor", ColorSetting.toHex(accentColor));
         m.put("shadow", shadow);
+        m.put("rgb", rgb);
+        m.put("rgbText", rgbText);
+        m.put("rgbSpeed", rgbSpeed);
         return m;
     }
 
@@ -124,10 +141,13 @@ public final class HudLayout {
         if (m.get("opacity") instanceof Number n) setOpacity(n.floatValue());
         if (m.get("background") instanceof Boolean b) background = b;
         if (m.get("shadow") instanceof Boolean b) shadow = b;
+        if (m.get("rgb") instanceof Boolean b) rgb = b;
+        if (m.get("rgbText") instanceof Boolean b) rgbText = b;
+        if (m.get("rgbSpeed") instanceof Number n) setRgbSpeed(n.floatValue());
         Integer c;
         if ((c = color(m.get("backgroundColor"))) != null) backgroundColor = c;
         if ((c = color(m.get("textColor"))) != null) textColor = c;
-        if ((c = color(m.get("accentColor"))) != null) accentColor = c;
+        if ((c = color(m.get("accentColor"))) != null) accentColor = DefaultTokens.migrateAccent(c);
     }
 
     private static Integer color(Object o) {

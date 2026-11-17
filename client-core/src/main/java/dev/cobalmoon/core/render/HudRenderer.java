@@ -31,8 +31,17 @@ public final class HudRenderer {
     /** Draws one element; errors are reported instead of crashing the frame. */
     public static void render(HudElement e, GuiCanvas c, boolean preview, Consumer<Throwable> onError) {
         HudLayout l = e.layout();
+        // RGB mode: elements read their colours from the layout, so swap in the rainbow colour for this draw
+        // (works for every element, add-ons included) and put the saved colours back afterwards.
+        int savedAccent = l.accentColor, savedText = l.textColor;
         try {
             Bounds b = bounds(e, c, preview);
+            if (l.rgb) {
+                // shifted by position so several RGB elements flow across the screen as one wave
+                double offset = (b.x() + b.w() / 2.0) / Math.max(1, c.screenWidth()) * 0.35;
+                l.accentColor = Rainbow.at(savedAccent, l.rgbSpeed, offset);
+                if (l.rgbText) l.textColor = Rainbow.at(savedText, l.rgbSpeed, offset + 0.12);
+            }
             float prevAlpha = c.setAlpha(c.alpha() * l.opacity);
             c.push(b.x(), b.y(), l.scale);
             try {
@@ -46,6 +55,9 @@ public final class HudRenderer {
             }
         } catch (Throwable t) {
             onError.accept(t);
+        } finally {
+            l.accentColor = savedAccent;
+            l.textColor = savedText;
         }
     }
 }

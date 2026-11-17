@@ -59,7 +59,7 @@ Builds reproducibles: Gradle con version catalog, `reproducibleFileOrder`, sin t
 ### Design tokens
 - Una sola fuente de verdad: `tokens.json`, con `night #10182C`, `lunar #7486B8`, `accent #52E0D0` y `stone #E9EDF2`, más los derivados (elevaciones del panel, estados).
 - **Contrastes calculados:** stone sobre night ≈ 15:1, accent sobre night ≈ 10.9:1 y lunar sobre night ≈ 4.9:1. Todos pasan AA.
-- **Regla:** el texto sobre un botón turquesa va en night, porque stone sobre accent da ≈ 1.4:1 y no pasa. El texto de lunar sobre paneles elevados lo valida el CI.
+- **Regla:** el texto sobre un botón cobalto va en night, porque stone sobre accent da ≈ 1.4:1 y no pasa. El texto de lunar sobre paneles elevados lo valida el CI.
 - Un tema es un JSON con las mismas claves. El editor de temas escribe ahí y se aplica en caliente.
 
 ### Núcleo (client-core)
@@ -80,7 +80,7 @@ Builds reproducibles: Gradle con version catalog, `reproducibleFileOrder`, sin t
 
 ### Módulos PvP
 - **HUD:** CPS, keystrokes, ping, FPS, coordenadas, combo, reach del último golpe, armadura y durabilidad, pociones, cooldown de ataque, crits y timers de TNT, perla y manzana.
-- **Visual:** animaciones configurables, fuego y escudo bajos, partículas, zoom, sin niebla, crosshair editable (turquesa por defecto), hit color y hitsounds del usuario.
+- **Visual:** animaciones configurables, fuego y escudo bajos, partículas, zoom, sin niebla, crosshair editable (cobalto por defecto, con modo RGB), hit color y hitsounds del usuario.
 - **Gameplay:** toggle sprint/sneak, binds de hotbar, swap de ítems y mensajes automáticos.
 - **Optimización:** el preset recomienda e instala mods de Modrinth en lugar de duplicarlos. Si Sodium está presente, se detecta y se ocultan las opciones redundantes.
 

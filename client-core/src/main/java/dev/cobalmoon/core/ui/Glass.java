@@ -30,7 +30,7 @@ public final class Glass {
     public static final int FAINT = 0xFF8291B8;
     public static final int COBALT = 0xFF3D6BFF;
     public static final int COBALT_SOFT = 0xFF5B86FF;
-    public static final int SKY = 0xFF7CC8FF;
+    public static final int SKY = 0xFF9DB6FF; // light cobalt for highlights
     public static final int OK = 0xFF4ADE9B;
     public static final int WARN = 0xFFFFC86B;
 
@@ -125,9 +125,23 @@ public final class Glass {
         RoundRect.fill(c, cx - r, cy - r, r * 2, r * 2, r, color);
     }
 
+    /** Results of ellipsize/wrap for recent arguments (both are pure for a given font). */
+    private static final java.util.Map<String, Object> LAYOUT = new java.util.LinkedHashMap<>(256, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Object> e) { return size() > 2048; }
+    };
+
     /** Cuts the text with "…" so it fits in {@code maxW}. */
     public static String ellipsize(GuiCanvas c, String text, int maxW, int size, boolean bold) {
         if (c.uiWidth(text, size, bold) <= maxW) return text;
+        String key = "e" + maxW + "|" + size + (bold ? "b|" : "r|") + text;
+        Object hit = LAYOUT.get(key);
+        if (hit instanceof String s) return s;
+        String out = ellipsizeSlow(c, text, maxW, size, bold);
+        LAYOUT.put(key, out);
+        return out;
+    }
+
+    private static String ellipsizeSlow(GuiCanvas c, String text, int maxW, int size, boolean bold) {
         String dots = "…";
         int lo = 0, hi = text.length();
         while (lo < hi) {
@@ -139,7 +153,17 @@ public final class Glass {
     }
 
     /** Word-wraps text to {@code maxW}; at most {@code maxLines} lines (the last one ellipsised). */
+    @SuppressWarnings("unchecked")
     public static List<String> wrap(GuiCanvas c, String text, int maxW, int size, boolean bold, int maxLines) {
+        String key = "w" + maxW + "|" + size + "|" + maxLines + (bold ? "b|" : "r|") + text;
+        Object hit = LAYOUT.get(key);
+        if (hit instanceof List<?> l) return (List<String>) l;
+        List<String> out = java.util.Collections.unmodifiableList(wrapSlow(c, text, maxW, size, bold, maxLines));
+        LAYOUT.put(key, out);
+        return out;
+    }
+
+    private static List<String> wrapSlow(GuiCanvas c, String text, int maxW, int size, boolean bold, int maxLines) {
         List<String> out = new ArrayList<>();
         StringBuilder line = new StringBuilder();
         for (String word : text.split(" ")) {

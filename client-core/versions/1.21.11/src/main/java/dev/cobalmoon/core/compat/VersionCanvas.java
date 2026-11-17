@@ -64,6 +64,22 @@ public final class VersionCanvas implements GuiCanvas {
         g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, id, x, y, 0, 0, w, h, texW, texH, texW, texH, c);
     }
 
+    @Override public boolean canDrawTextures() { return true; }
+
+    @Override
+    public void gradient(int x1, int y1, int x2, int y2, int top, int bottom) {
+        int a = GuiCanvas.mulAlpha(top, alpha), b = GuiCanvas.mulAlpha(bottom, alpha);
+        if (((a | b) >>> 24) != 0 && x2 > x1 && y2 > y1) g.fillGradient(x1, y1, x2, y2, a, b);
+    }
+
+    @Override
+    public void imageRegion(String path, int x, int y, int w, int h, int u, int v, int rw, int rh, int texW, int texH, int argb) {
+        int c = GuiCanvas.mulAlpha(argb, alpha);
+        if ((c >>> 24) == 0 || w <= 0 || h <= 0) return;
+        var id = TEXTURES.computeIfAbsent(path, p -> net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", p));
+        g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, id, x, y, u, v, w, h, rw, rh, texW, texH, c);
+    }
+
     @Override
     public void uiText(String text, int x, int y, int size, boolean bold, int argb) {
         int c = GuiCanvas.mulAlpha(argb, alpha);
@@ -72,7 +88,7 @@ public final class VersionCanvas implements GuiCanvas {
 
     @Override
     public int uiWidth(String text, int size, boolean bold) {
-        return font.width(dev.cobalmoon.core.ui.UiFont.text(text, size, bold));
+        return dev.cobalmoon.core.ui.UiFont.cachedWidth(text, size, bold, () -> font.width(dev.cobalmoon.core.ui.UiFont.text(text, size, bold)));
     }
 
     @Override public int screenWidth() { return g.guiWidth(); }

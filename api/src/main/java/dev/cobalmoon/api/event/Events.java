@@ -40,6 +40,12 @@ public final class Events {
     /** The target of a recent {@link Attack} visibly took damage (its hurt animation started). */
     public record HitConfirmed(int entityId, double distance, boolean critical, boolean targetIsPlayer) {}
 
+    /**
+     * Something you hit in the last few seconds died. Position is where it fell; {@code name} is its display
+     * name. Seen from the client only (nothing is asked of the server).
+     */
+    public record Kill(int entityId, String name, double x, double y, double z, boolean targetIsPlayer) {}
+
     /** The local player took damage. */
     public record PlayerHurt(float healthAfter) {}
 

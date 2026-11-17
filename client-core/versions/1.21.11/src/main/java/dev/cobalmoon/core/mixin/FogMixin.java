@@ -20,4 +20,17 @@ abstract class FogMixin {
     private void cobalmoon$noFog(CallbackInfoReturnable<?> cir, @Local FogData fog) {
         VisualModules.NoFog.apply(fog);
     }
+
+    /** Sky colour module: tints the fog (the horizon) in open air; water, lava and powder snow keep theirs. */
+    @Inject(method = "computeFogColor", at = @At("RETURN"))
+    private void cobalmoon$fogTint(net.minecraft.client.Camera camera, float partialTick, net.minecraft.client.multiplayer.ClientLevel level,
+                                   int renderDistance, float darken, CallbackInfoReturnable<org.joml.Vector4f> cir) {
+        org.joml.Vector4f out = cir.getReturnValue();
+        if (out == null || !dev.cobalmoon.core.modules.AtmosphereModules.SkyColor.active()
+                || camera.getFluidInCamera() != net.minecraft.world.level.material.FogType.NONE) return;
+        int rgb = dev.cobalmoon.core.modules.AtmosphereModules.SkyColor.fog(
+                (Math.round(Math.max(0, Math.min(1, out.x)) * 255) << 16) | (Math.round(Math.max(0, Math.min(1, out.y)) * 255) << 8)
+                        | Math.round(Math.max(0, Math.min(1, out.z)) * 255));
+        out.set((rgb >> 16 & 0xFF) / 255f, (rgb >> 8 & 0xFF) / 255f, (rgb & 0xFF) / 255f, out.w);
+    }
 }

@@ -39,7 +39,7 @@ public final class Theme {
             String key = String.valueOf(e.getKey());
             Integer c = e.getValue() instanceof String str ? ColorSetting.parseHex(str) : null;
             if (c != null && DefaultTokens.COLORS.containsKey(key)) {
-                colors.put(key, c | 0xFF000000); // theme colours are opaque
+                colors.put(key, DefaultTokens.migrateAccent(c) | 0xFF000000); // theme colours are opaque; old turquoise -> cobalt
                 n++;
             }
         }

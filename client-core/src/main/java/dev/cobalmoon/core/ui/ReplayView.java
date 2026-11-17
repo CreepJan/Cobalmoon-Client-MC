@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Lightweight replay: a top-down map of a recorded fight (your path in turquoise, your opponent's in
+ * Lightweight replay: a top-down map of a recorded fight (your path in the accent colour, your opponent's in
  * red, hits as markers) with a timeline to play or scrub. Space: play/pause · ←/→: other fights · Esc: close.
  */
 public final class ReplayView {
