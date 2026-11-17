@@ -7,7 +7,6 @@ import dev.cobalmoon.api.event.Events;
 import dev.cobalmoon.api.module.Category;
 import dev.cobalmoon.api.module.Module;
 import dev.cobalmoon.api.setting.BooleanSetting;
-import dev.cobalmoon.api.setting.ColorSetting;
 import dev.cobalmoon.api.setting.EnumSetting;
 import dev.cobalmoon.api.setting.NumberSetting;
 import net.minecraft.client.Minecraft;
@@ -93,64 +92,6 @@ public final class AtmosphereModules {
             Weather m = instance;
             if (m == null || !m.isEnabled()) return Float.NaN;
             return m.mode.get() == Mode.STORM ? 1f : 0f;
-        }
-    }
-
-    /**
-     * Tints the sky and the fog towards your colours. The tint keeps the brightness of the real sky, so
-     * nights stay dark and sunsets keep their glow.
-     */
-    public static final class SkyColor extends Module {
-        private static volatile SkyColor instance;
-        private final ColorSetting sky = setting(new ColorSetting("sky", "cobalmoon.setting.sky.sky", 0xFF3D6BFF));
-        private final ColorSetting fog = setting(new ColorSetting("fog", "cobalmoon.setting.sky.fog", 0xFF9DB6FF));
-        private final NumberSetting strength = setting(new NumberSetting("strength", "cobalmoon.setting.sky.strength", 0.6, 0, 1, 0.05));
-        private final BooleanSetting tintFog = setting(new BooleanSetting("tint_fog", "cobalmoon.setting.sky.tint_fog", true));
-
-        public SkyColor() {
-            super("sky_color", "cobalmoon.module.sky_color", "cobalmoon.module.sky_color.desc", Category.ATMOSPHERE);
-            instance = this;
-        }
-
-        /** Sky colour (RGB, no alpha) after the tint. */
-        public static int sky(int rgb) {
-            SkyColor m = instance;
-            if (m == null || !m.isEnabled()) return rgb;
-            return tint(rgb, m.sky.get(), m.strength.get().floatValue());
-        }
-
-        /** Fog colour (RGB) after the tint. */
-        public static int fog(int rgb) {
-            SkyColor m = instance;
-            if (m == null || !m.isEnabled() || !m.tintFog.get()) return rgb;
-            return tint(rgb, m.fog.get(), m.strength.get().floatValue());
-        }
-
-        public static boolean active() {
-            SkyColor m = instance;
-            return m != null && m.isEnabled();
-        }
-
-        /** Moves {@code rgb} towards {@code color} scaled to {@code rgb}'s brightness. Pure; tested. */
-        public static int tint(int rgb, int color, float strength) {
-            float r = (rgb >> 16 & 0xFF) / 255f, g = (rgb >> 8 & 0xFF) / 255f, b = (rgb & 0xFF) / 255f;
-            float cr = (color >> 16 & 0xFF) / 255f, cg = (color >> 8 & 0xFF) / 255f, cb = (color & 0xFF) / 255f;
-            float lum = 0.2126f * r + 0.7152f * g + 0.0722f * b;
-            float clum = Math.max(0.02f, 0.2126f * cr + 0.7152f * cg + 0.0722f * cb);
-            float k = lum / clum;
-            float tr = Math.min(1f, cr * k), tg = Math.min(1f, cg * k), tb = Math.min(1f, cb * k);
-            // A saturated colour cannot reach a bright sky's luminance without clipping: lighten it towards
-            // white just enough to get there, so day skies stay as bright as they were.
-            float clipped = 0.2126f * tr + 0.7152f * tg + 0.0722f * tb;
-            if (clipped < lum && clipped < 1f) {
-                float w = (lum - clipped) / (1f - clipped);
-                tr += (1f - tr) * w;
-                tg += (1f - tg) * w;
-                tb += (1f - tb) * w;
-            }
-            float s = Math.max(0f, Math.min(1f, strength));
-            int or = Math.round((r + (tr - r) * s) * 255), og = Math.round((g + (tg - g) * s) * 255), ob = Math.round((b + (tb - b) * s) * 255);
-            return (or << 16) | (og << 8) | ob;
         }
     }
 

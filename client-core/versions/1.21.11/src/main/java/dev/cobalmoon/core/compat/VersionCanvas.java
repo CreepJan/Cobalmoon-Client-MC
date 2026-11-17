@@ -40,7 +40,21 @@ public final class VersionCanvas implements GuiCanvas {
         g.pose().scale(scale, scale);
     }
 
+    @Override
+    public float poseScale() {
+        var m = g.pose();
+        return (float) Math.hypot(m.m00(), m.m01());
+    }
+
     @Override public void pop() { g.pose().popMatrix(); }
+
+    @Override
+    public void pushRotated(float x, float y, float scale, float radians) {
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().rotate(radians);
+        g.pose().scale(scale, scale);
+    }
 
     @Override
     public float setAlpha(float a) {

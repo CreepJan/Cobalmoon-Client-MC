@@ -16,6 +16,14 @@ import dev.cobalmoon.api.setting.NumberSetting;
 import dev.cobalmoon.api.setting.Setting;
 import dev.cobalmoon.api.setting.StringSetting;
 import dev.cobalmoon.core.ClientSettings;
+import dev.cobalmoon.core.atmosphere.Atmosphere;
+import dev.cobalmoon.core.atmosphere.AtmosphereState;
+import dev.cobalmoon.core.atmosphere.SkyConfig;
+import dev.cobalmoon.core.atmosphere.SkyPreset;
+import dev.cobalmoon.core.atmosphere.SkyTextures;
+import dev.cobalmoon.core.modules.SwingAnimations;
+import dev.cobalmoon.core.modules.ViewModel;
+import net.minecraft.world.InteractionHand;
 import dev.cobalmoon.core.CobalmoonClient;
 import dev.cobalmoon.core.module.ModuleManager;
 import dev.cobalmoon.core.render.GuiCanvas;
@@ -69,7 +77,7 @@ public final class ClientMenu {
                 case VISUAL -> c == Category.VISUAL;
                 case COMBAT -> c == Category.COMBAT || c == Category.TRAINING;
                 case MOVEMENT -> c == Category.MOVEMENT;
-                case ATMOSPHERE -> c == Category.ATMOSPHERE;
+                case ATMOSPHERE -> c == Category.ATMOSPHERE && !m.id().equals("sky"); // the sky has its own tabs
                 case KILL_EFFECTS -> c == Category.KILL_EFFECTS;
                 default -> false;
             };
@@ -150,6 +158,7 @@ public final class ClientMenu {
     public Module selectedModule() { return selected; }
 
     public void select(Module m) {
+        if (m != null) skyPanel = false;
         if (selected != m) elementIndex = 0;
         selected = m;
         textFocus = null;
@@ -257,10 +266,13 @@ public final class ClientMenu {
         dt = Math.min(0.1f, (now - lastFrame) / 1e9f);
         lastFrame = now;
         hits.clear();
+        paints.clear();
+        zooms.clear();
         areas.clear();
         for (var e : scrollTarget.entrySet()) stepScroll(e.getKey(), e.getValue());
         if (selected != null && !modules.all().contains(selected)) selected = null;
-        panelT = anim("panel", selected != null);
+        if (page != Page.ATMOSPHERE) skyPanel = false;
+        panelT = anim("panel", selected != null || skyPanel);
 
         c.push(0, 0, 1f / gs);
         try {
@@ -304,11 +316,28 @@ public final class ClientMenu {
     }
 
     private void draw(GuiCanvas c) {
-        c.fill(0, 0, W, H, 0x590A1022); // a light night tint over the blurred world
+        if (vmLive) {
+            ViewModel vm = ViewModel.module();
+            if (vm != null) {
+                drawViewModelDock(c, vm);
+                return;
+            }
+            setViewModelLive(false);
+        }
+        if (glintLive) {
+            var cg = dev.cobalmoon.core.modules.CustomGlint.module();
+            if (cg != null) {
+                drawGlintDock(c, cg);
+                return;
+            }
+            setGlintLive(false);
+        }
+        boolean seeThrough = page == Page.ATMOSPHERE; // the sky must stay visible while you change it
+        if (!seeThrough) c.fill(0, 0, W, H, 0x590A1022); // a light night tint over the blurred world
         int m = Math.max(d(14), Math.round(Math.min(W, H) * 0.035f));
         int wx = m, wy = m, ww = W - 2 * m, wh = H - 2 * m, r = d(18);
         RoundRect.glow(c, wx, wy, ww, wh, r, COBALT, 0.45f, Math.max(4, d(9)));
-        Glass.panel(c, wx, wy, ww, wh, r, WINDOW);
+        Glass.panel(c, wx, wy, ww, wh, r, seeThrough ? 0x700C1530 : WINDOW);
 
         int inset = d(9);
         int sbw = Math.max(Math.min(d(240), Math.round(ww * 0.24f)), Math.min(170, ww / 4));
@@ -319,11 +348,12 @@ public final class ClientMenu {
         int cx = wx + sbw + d(14), cw = ww - sbw - d(14) - d(14) - panelSpace;
         drawCenter(c, cx, wy + inset, cw, wh - 2 * inset);
 
-        if (selected != null && panelT > 0.01f) {
+        if ((selected != null || skyPanel) && panelT > 0.01f) {
             float prev = c.setAlpha(c.alpha() * panelT);
             try {
                 int px = wx + ww - panelSpace;
-                drawPanel(c, px, wy + inset, pw - inset, wh - 2 * inset, selected);
+                if (selected != null) drawPanel(c, px, wy + inset, pw - inset, wh - 2 * inset, selected);
+                else drawSkyPanel(c, px, wy + inset, pw - inset, wh - 2 * inset);
             } finally {
                 c.setAlpha(prev);
             }
@@ -462,6 +492,13 @@ public final class ClientMenu {
         if (page == Page.SETTINGS) {
             drawSettingsPage(c, ix, ty, iw, y + h - ty - p + d(6));
             return;
+        }
+        if (page == Page.ATMOSPHERE) {
+            ty = drawAtmoTabs(c, ix, ty, iw);
+            if (!"more".equals(atmoTab)) {
+                drawAtmosphere(c, ix, ty, iw, y + h - ty - p + d(6));
+                return;
+            }
         }
 
         // toolbar: search and count
@@ -684,7 +721,6 @@ public final class ClientMenu {
         RoundRect.ring(c, boxX, boxY, boxW, bh, d(10), BORDER_STRONG);
         if (!measuring) {
             float k = boxW / (float) sw;
-            int[] prevClip = clip;
             int cx1 = boxX + 1, cy1 = boxY + 1, cx2 = boxX + boxW - 1, cy2 = boxY + bh - 1;
             if (clip != null) {
                 cx1 = Math.max(cx1, clip[0]); cy1 = Math.max(cy1, clip[1]);
@@ -699,8 +735,7 @@ public final class ClientMenu {
                     }
                 } finally {
                     c.pop();
-                    c.endClip();
-                    if (prevClip != null) c.clip(prevClip[0], prevClip[1], prevClip[2], prevClip[3]);
+                    c.endClip(); // the scissor is a stack: this already brings back the enclosing clip
                 }
             }
         }
@@ -723,6 +758,395 @@ public final class ClientMenu {
             hit(tx, by, bw, bH, () -> editor.editLayout(null));
         }
         return h;
+    }
+
+    // ---- atmosphere page -------------------------------------------------------------------
+
+    private boolean skyPanel;
+    private String atmoTab = "sky";
+    private AtmosphereState.Dim atmoDim;
+    private String atmoStatus = "";
+
+    /** The dimension being edited (the one you are in, until you pick another). */
+    private AtmosphereState.Dim atmoDim() { return atmoDim != null ? atmoDim : AtmosphereState.current(); }
+
+    public void setAtmosphereTab(String tab) {
+        atmoTab = tab;
+        skyPanel = false;
+        jumpScroll("atmo");
+    }
+
+    public String atmosphereTab() { return atmoTab; }
+
+    public boolean skyPanelOpen() { return skyPanel; }
+
+    /** Picks a built-in sky for the dimension being edited and opens its controls (as a click on its card). */
+    public void selectSky(SkyPreset p) {
+        Atmosphere atmo = Atmosphere.get();
+        if (atmo == null) return;
+        SkyConfig cfg = atmo.state().of(atmoDim());
+        p.applyTo(cfg);
+        cfg.custom = "";
+        atmo.save();
+        select(null);
+        skyPanel = true;
+        jumpScroll("panel");
+    }
+
+    /** Segmented control Sky / World colours / More. Returns the y below it. */
+    private int drawAtmoTabs(GuiCanvas c, int x, int y, int w) {
+        String[][] tabs = {{"sky", Tr.of("cobalmoon.sky.tab.sky")}, {"colors", Tr.of("cobalmoon.sky.tab.colors")}, {"more", Tr.of("cobalmoon.sky.tab.more")}};
+        int h = d(38), tw = Math.min(w, d(500)), seg = tw / tabs.length;
+        RoundRect.fill(c, x, y, tw, h, d(11), FIELD);
+        RoundRect.ring(c, x, y, tw, h, d(11), BORDER);
+        for (int i = 0; i < tabs.length; i++) {
+            int sx = x + i * seg + d(3), sw = seg - d(6), sy = y + d(3), sh = h - d(6);
+            boolean act = tabs[i][0].equals(atmoTab), hov = hover(sx, sy, sw, sh);
+            if (act) RoundRect.fill(c, sx, sy, sw, sh, d(8), COBALT);
+            else if (hov) RoundRect.fill(c, sx, sy, sw, sh, d(8), 0x33A9C1FF);
+            String l = Glass.ellipsize(c, tabs[i][1], sw - d(12), fs(13), act);
+            int lw = c.uiWidth(l, fs(13), act);
+            text(c, l, sx + (sw - lw) / 2, sy + (sh - fs(13)) / 2, fs(13), act, act ? 0xFFFFFFFF : MUTED);
+            String id = tabs[i][0];
+            hit(sx, sy, sw, sh, () -> setAtmosphereTab(id));
+        }
+        return y + h + d(12);
+    }
+
+    private void drawAtmosphere(GuiCanvas c, int x, int y, int w, int h) {
+        int y0 = y;
+        Atmosphere atmo = Atmosphere.get();
+        if (atmo == null) return;
+        AtmosphereState st = atmo.state();
+        AtmosphereState.Dim dim = atmoDim();
+        SkyConfig cfg = st.of(dim);
+
+        // dimension chips (left), quality chips (right, sky tab only)
+        int chH = d(30), chX = x;
+        for (AtmosphereState.Dim dd : AtmosphereState.Dim.values()) {
+            String label = Tr.of(dd.key()) + (dd == AtmosphereState.current() && Minecraft.getInstance().level != null ? " •" : "");
+            int cw = c.uiWidth(label, fs(12), dd == dim) + Math.max(10, chH / 2) * 2;
+            Glass.chip(c, chX, y, chH, label, dd == dim, hover(chX, y, cw, chH), fs(12));
+            hit(chX, y, cw, chH, () -> {
+                atmoDim = dd;
+                skyPanel = false;
+            });
+            chX += cw + d(6);
+        }
+        if ("sky".equals(atmoTab)) {
+            int qx = x + w;
+            AtmosphereState.Quality[] qs = AtmosphereState.Quality.values();
+            for (int i = qs.length - 1; i >= 0; i--) {
+                AtmosphereState.Quality q = qs[i];
+                String label = Tr.of(q.key());
+                int cw = c.uiWidth(label, fs(12), q == st.quality) + Math.max(10, chH / 2) * 2;
+                qx -= cw;
+                if (qx < chX + d(10)) break;
+                Glass.chip(c, qx, y, chH, label, q == st.quality, hover(qx, y, cw, chH), fs(12));
+                hit(qx, y, cw, chH, () -> {
+                    st.quality = q;
+                    atmo.save();
+                });
+                qx -= d(6);
+            }
+        }
+        y += chH + d(14);
+
+        int viewH = h - (y - y0);
+        float off = beginScroll(c, "atmo", x - d(8), y - d(6), w + d(16), viewH + d(6));
+        int top = y - Math.round(off);
+        int yy = top;
+        if ("colors".equals(atmoTab)) {
+            yy += card(c, x, yy, w, Tr.of("cobalmoon.sky.colors.title"), Tr.of("cobalmoon.sky.colors.sub", Tr.of(dim.key())), () -> {
+                rowChange = atmo::save;
+                sliderRow(c, Tr.of("cobalmoon.sky.colors.brightness"), signed(cfg.brightness * 2, " EV"), cfg.brightness + 0.5,
+                        f -> { cfg.brightness = (float) f - 0.5f; atmo.save(); });
+                sliderRow(c, Tr.of("cobalmoon.sky.colors.contrast"), Math.round(cfg.contrast * 100) + "%", (cfg.contrast - 0.6) / 0.8,
+                        f -> { cfg.contrast = 0.6f + (float) f * 0.8f; atmo.save(); });
+                sliderRow(c, Tr.of("cobalmoon.sky.colors.saturation"), Math.round(cfg.saturation * 100) + "%", cfg.saturation / 2.0,
+                        f -> { cfg.saturation = (float) f * 2f; atmo.save(); });
+                String temp = Math.abs(cfg.temperature) < 0.02f ? Tr.of("cobalmoon.sky.colors.neutral")
+                        : Tr.of(cfg.temperature > 0 ? "cobalmoon.sky.colors.warm" : "cobalmoon.sky.colors.cool") + " " + Math.round(Math.abs(cfg.temperature) * 100) + "%";
+                sliderRow(c, Tr.of("cobalmoon.sky.colors.temperature"), temp, (cfg.temperature + 1) / 2.0,
+                        f -> { cfg.temperature = (float) f * 2f - 1f; atmo.save(); });
+                buttonRow(c, Tr.of("cobalmoon.sky.colors.reset"), false, () -> { cfg.resetGrade(); atmo.save(); soundPositive = false; });
+                infoRow(c, Tr.of("cobalmoon.sky.colors.perf"), FAINT);
+            }) + d(14);
+        } else {
+            // switches: the whole atmosphere, 3D depth, animations
+            yy += card(c, x, yy, w, Tr.of("cobalmoon.sky.switches"), null, () -> {
+                rowChange = atmo::save;
+                toggleRow(c, Tr.of("cobalmoon.sky.enabled"), atmo.isEnabled(), () -> { atmo.toggle(); modules.markDirty(atmo); }, "sky.enabled");
+                toggleRow(c, Tr.of("cobalmoon.sky.depth3d"), st.depth3d, () -> { st.depth3d = !st.depth3d; atmo.save(); }, "sky.depth3d");
+                toggleRow(c, Tr.of("cobalmoon.sky.animations"), st.animations, () -> { st.animations = !st.animations; atmo.save(); }, "sky.animations");
+                if (st.quality == AtmosphereState.Quality.HIGH) infoRow(c, Tr.of("cobalmoon.sky.quality.high.note"), WARN);
+            }) + d(14);
+            if (dim == AtmosphereState.Dim.NETHER) {
+                yy += card(c, x, yy, w, Tr.of("cobalmoon.sky.nether.title"), Tr.of("cobalmoon.sky.nether.sub"), () -> {
+                    rowChange = atmo::save;
+                    toggleRow(c, Tr.of("cobalmoon.sky.layer.fog"), cfg.fog, () -> { cfg.fog = !cfg.fog; atmo.save(); }, "sky.fog.nether");
+                    if (cfg.fog) sliderRow(c, Tr.of("cobalmoon.sky.fog_density"), String.format(Locale.ROOT, "x%.2f", cfg.fogDensity),
+                            (cfg.fogDensity - 0.25) / 2.25, f -> { cfg.fogDensity = 0.25f + (float) f * 2.25f; atmo.save(); });
+                }) + d(14);
+            } else {
+                text(c, Tr.of("cobalmoon.sky.gallery").toUpperCase(Locale.ROOT), x, yy, fs(10), true, FAINT);
+                yy += fs(10) + d(10);
+                int gap = d(12);
+                int cols = Math.max(1, Math.min(3, (w + gap) / (d(240) + gap)));
+                int cardW = (w - gap * (cols - 1)) / cols, ph = Math.round(cardW * 0.42f), cardH = ph + d(16) + fs(14) + fs(11) * 2 + d(14);
+                java.util.List<Object> items = new java.util.ArrayList<>(java.util.List.of((Object[]) SkyPreset.values()));
+                items.addAll(st.customs);
+                for (int i = 0; i < items.size(); i++) {
+                    int cxp = x + (i % cols) * (cardW + gap), cyp = yy + (i / cols) * (cardH + gap);
+                    skyCard(c, items.get(i), cfg, cxp, cyp, cardW, cardH, ph);
+                }
+                yy += ((items.size() + cols - 1) / cols) * (cardH + gap);
+                if (dim == AtmosphereState.Dim.END) {
+                    text(c, Glass.ellipsize(c, Tr.of("cobalmoon.sky.end.note"), w, fs(12), false), x, yy, fs(12), false, MUTED);
+                    yy += fs(12) + d(10);
+                }
+                if (!atmoStatus.isEmpty()) {
+                    text(c, Glass.ellipsize(c, atmoStatus, w, fs(12), false), x, yy, fs(12), false, SKY);
+                    yy += fs(12) + d(10);
+                }
+            }
+        }
+        endScroll(c, "atmo", yy - top, y - d(6), viewH + d(6), x + w + d(4));
+    }
+
+    private static String signed(float v, String unit) {
+        return (v >= 0 ? "+" : "") + String.format(Locale.ROOT, "%.2f", v) + unit;
+    }
+
+    /** One gallery card: a live preview of the sky, its name and a short description. */
+    private void skyCard(GuiCanvas c, Object item, SkyConfig cfg, int x, int y, int w, int h, int ph) {
+        if (clip != null && (y > clip[3] || y + h < clip[1])) return;
+        boolean custom = item instanceof AtmosphereState.Custom;
+        SkyPreset preset = custom ? ((AtmosphereState.Custom) item).sky().base() : (SkyPreset) item;
+        SkyConfig look = custom ? ((AtmosphereState.Custom) item).sky() : null;
+        boolean sel = custom ? cfg.custom.equals(((AtmosphereState.Custom) item).name())
+                : cfg.custom.isEmpty() && cfg.preset.equals(preset.id);
+        boolean hov = hover(x, y, w, h);
+        float ht = anim("skycard." + (custom ? ((AtmosphereState.Custom) item).name() : preset.id), hov || sel);
+        if (sel) RoundRect.glow(c, x, y, w, h, d(14), COBALT, 0.7f, Math.max(3, d(6)));
+        RoundRect.fill(c, x, y, w, h, d(14), lerp(CARD, CARD_HOVER, ht));
+        RoundRect.ring(c, x, y, w, h, d(14), sel ? COBALT_SOFT : lerp(BORDER, BORDER_STRONG, ht));
+        int p = d(8);
+        skyPreview(c, x + p, y + p, w - 2 * p, ph, preset, look);
+        int ty = y + p + ph + d(10);
+        String name = custom ? ((AtmosphereState.Custom) item).name() : Tr.of(preset.nameKey());
+        int tagW = 0;
+        if (sel || custom) {
+            String tag = Tr.of(sel ? "cobalmoon.sky.active" : "cobalmoon.sky.yours");
+            tagW = c.uiWidth(tag, fs(10), true) + Math.max(5, fs(10) / 2) * 2;
+            Glass.tag(c, x + w - p - tagW, ty, tag, fs(10), sel ? OK : SKY);
+        }
+        text(c, Glass.ellipsize(c, name, w - 2 * p - tagW - d(8), fs(14), true), x + p + d(2), ty, fs(14), true, TEXT);
+        ty += fs(14) + d(6);
+        String desc = custom ? Tr.of("cobalmoon.sky.custom.desc", Tr.of(preset.nameKey())) : Tr.of(preset.descKey());
+        for (String l : Glass.wrap(c, desc, w - 2 * p - d(4), fs(11), false, 2)) {
+            text(c, l, x + p + d(2), ty, fs(11), false, MUTED);
+            ty += fs(11) + d(3);
+        }
+        hit(x, y, w, h, () -> {
+            Atmosphere atmo = Atmosphere.get();
+            if (custom) {
+                cfg.copySky(((AtmosphereState.Custom) item).sky());
+                cfg.custom = ((AtmosphereState.Custom) item).name();
+                atmo.save();
+                select(null);
+                skyPanel = true;
+                jumpScroll("panel");
+            } else {
+                selectSky(preset);
+            }
+            atmoStatus = "";
+        });
+    }
+
+    /**
+     * A small picture of a sky drawn with the same textures as the real one: the sky-to-horizon gradient and
+     * the preset's layers. {@code look} gives the colours of a saved preset (null: the preset's own).
+     */
+    private void skyPreview(GuiCanvas c, int x, int y, int w, int h, SkyPreset p, SkyConfig look) {
+        int r = d(9);
+        SkyConfig cfg = new SkyConfig();
+        p.applyTo(cfg);
+        if (look != null) cfg.copySky(look);
+        int topC = 0xFF000000 | cfg.skyColor, bottomC = 0xFF000000 | cfg.horizonColor;
+        RoundRect.gradient(c, x, y, w, h, r, topC, bottomC);
+        if (measuring) return;
+        SkyTextures.ensure();
+        int x1 = x, y1 = y, x2 = x + w, y2 = y + h;
+        if (clip != null) {
+            x1 = Math.max(x1, clip[0]); y1 = Math.max(y1, clip[1]);
+            x2 = Math.min(x2, clip[2]); y2 = Math.min(y2, clip[3]);
+        }
+        if (x2 <= x1 || y2 <= y1) return;
+        c.clip(x1, y1, x2, y2);
+        try {
+            int texH = Math.max(1, Math.round(256f * h / w));
+            if (cfg.nebula) c.imageRegion(SkyTextures.NEBULA, x, y, w, h, 0, 0, 256, texH, 256, 256,
+                    p == SkyPreset.NEBULA ? 0xF0FFFFFF : 0x99A0B8FF);
+            if (cfg.stars && p != SkyPreset.VANILLA) c.imageRegion(SkyTextures.STARS, x, y, w, h, 0, 0, 256, texH, 256, 256, 0xE6FFFFFF);
+            if (cfg.aurora) {
+                c.image(SkyTextures.AURORA, x - w / 6, y + h / 10, w, Math.round(h * 0.62f), 256, 64, 0xD94DFFB8);
+                c.image(SkyTextures.AURORA, x + w / 5, y + h / 6, w, Math.round(h * 0.55f), 256, 64, 0xB39B73FF);
+            }
+            if (p.featuredMoon() && cfg.moon) {
+                int gs = Math.round(h * 0.95f), ms = Math.round(h * 0.34f), mx = x + Math.round(w * 0.72f), my = y + Math.round(h * 0.34f);
+                c.image(SkyTextures.GLOW, mx - gs / 2, my - gs / 2, gs, gs, 128, 128, 0xB37396FF);
+                c.image(SkyTextures.MOON, mx - ms / 2, my - ms / 2, ms, ms, 128, 128, 0xFFFFFFFF);
+            }
+            if (cfg.corona) {
+                int gs = Math.round(h * 1.1f), cs = Math.round(h * 0.62f), mx = x + w / 2, my = y + Math.round(h * 0.45f);
+                c.image(SkyTextures.GLOW, mx - gs / 2, my - gs / 2, gs, gs, 128, 128, 0x99FFB870);
+                c.image(SkyTextures.CORONA, mx - cs / 2, my - cs / 2, cs, cs, 256, 256, 0xFFFFF0DC);
+            }
+            if (p == SkyPreset.ASTRAL_SUNSET) {
+                int gs = Math.round(h * 1.3f);
+                c.image(SkyTextures.GLOW, x + w / 2 - gs / 2, y + h - gs / 3, gs, gs, 128, 128, 0xCCFFC066);
+            }
+            if (p == SkyPreset.VANILLA) {
+                int gs = Math.round(h * 0.7f), ss = Math.max(4, h / 7), sx = x + Math.round(w * 0.75f), sy = y + Math.round(h * 0.3f);
+                c.image(SkyTextures.GLOW, sx - gs / 2, sy - gs / 2, gs, gs, 128, 128, 0x99FFF6C8);
+                c.fill(sx - ss / 2, sy - ss / 2, sx + ss / 2, sy + ss / 2, 0xFFFFF4C0);
+            }
+        } finally {
+            c.endClip();
+        }
+        RoundRect.ring(c, x, y, w, h, r, 0x33FFFFFF);
+    }
+
+    /** The contextual panel of the selected sky: layers, colours, motion and the preset actions. */
+    private void drawSkyPanel(GuiCanvas c, int x, int y, int w, int h) {
+        Atmosphere atmo = Atmosphere.get();
+        if (atmo == null) return;
+        AtmosphereState st = atmo.state();
+        AtmosphereState.Dim dim = atmoDim();
+        SkyConfig cfg = st.of(dim);
+        SkyPreset base = cfg.base();
+        boolean vanilla = cfg.isVanilla(), end = dim == AtmosphereState.Dim.END;
+
+        int slide = Math.round((1f - panelT) * d(24));
+        x += slide;
+        Glass.panel(c, x, y, w, h, d(14), 0xB00A1430, BORDER_STRONG);
+        int p = d(18), ix = x + p, iw = w - 2 * p;
+        int ty = y + p;
+
+        // header: mini preview, name, dimension, close
+        int is = d(46);
+        skyPreview(c, ix, ty, is, is, base, cfg);
+        int xs = d(30), xx = ix + iw - xs;
+        boolean xh = hover(xx, ty, xs, xs);
+        if (xh) RoundRect.fill(c, xx, ty, xs, xs, d(8), 0x33A9C1FF);
+        RoundRect.ring(c, xx, ty, xs, xs, d(8), xh ? BORDER_STRONG : BORDER);
+        int xw = c.uiWidth("×", fs(18), false);
+        text(c, "×", xx + (xs - xw) / 2, ty + (xs - fs(18)) / 2 - d(1), fs(18), false, xh ? TEXT : MUTED);
+        hit(xx, ty, xs, xs, () -> { skyPanel = false; soundPositive = false; });
+        int nx = ix + is + d(12), nw = xx - d(8) - nx;
+        String name = cfg.custom.isEmpty() ? Tr.of(base.nameKey()) : cfg.custom;
+        text(c, Glass.ellipsize(c, name, nw, fs(18), true), nx, ty + d(3), fs(18), true, TEXT);
+        text(c, Glass.ellipsize(c, Tr.of(dim.key()), nw, fs(12), false), nx, ty + fs(18) + d(8), fs(12), false, SKY);
+        ty += is + d(14);
+
+        // fixed footer: reset + vanilla, save as preset
+        int fbh = d(36);
+        int footH = fbh * 2 + d(10) + fs(11) + d(26);
+        int fy = y + h - p - footH;
+
+        float off = beginScroll(c, "panel", x + 1, ty, w - 2, fy - ty - d(6));
+        rx = ix;
+        rw = iw;
+        cy = ty - Math.round(off);
+        int start = cy;
+        rowChange = atmo::save;
+
+        for (String l : Glass.wrap(c, Tr.of(base.descKey()), rw, fs(12), false, 4)) {
+            text(c, l, rx, cy, fs(12), false, MUTED);
+            cy += fs(12) + d(5);
+        }
+        cy += d(4);
+
+        section(c, Tr.of("cobalmoon.sky.layers"));
+        toggleRow(c, Tr.of("cobalmoon.sky.layer.stars"), cfg.stars, () -> { cfg.stars = !cfg.stars; atmo.save(); }, "sky.stars");
+        if (end) {
+            infoRow(c, Tr.of("cobalmoon.sky.end.no_moon_clouds"), FAINT);
+        } else {
+            toggleRow(c, Tr.of("cobalmoon.sky.layer.moon"), cfg.moon, () -> { cfg.moon = !cfg.moon; atmo.save(); }, "sky.moon");
+            toggleRow(c, Tr.of("cobalmoon.sky.layer.clouds"), cfg.clouds, () -> { cfg.clouds = !cfg.clouds; atmo.save(); }, "sky.clouds");
+        }
+        if (vanilla) {
+            infoRow(c, Tr.of("cobalmoon.sky.vanilla.layers"), FAINT);
+        } else {
+            toggleRow(c, Tr.of("cobalmoon.sky.layer.aurora"), cfg.aurora, () -> { cfg.aurora = !cfg.aurora; atmo.save(); }, "sky.aurora");
+            toggleRow(c, Tr.of("cobalmoon.sky.layer.nebula"), cfg.nebula, () -> { cfg.nebula = !cfg.nebula; atmo.save(); }, "sky.nebula");
+            toggleRow(c, Tr.of("cobalmoon.sky.layer.corona"), cfg.corona, () -> { cfg.corona = !cfg.corona; atmo.save(); }, "sky.corona");
+        }
+        toggleRow(c, Tr.of("cobalmoon.sky.layer.fog"), cfg.fog, () -> { cfg.fog = !cfg.fog; atmo.save(); }, "sky.fog");
+
+        section(c, Tr.of("cobalmoon.sky.colors"));
+        if (vanilla) {
+            infoRow(c, Tr.of("cobalmoon.sky.vanilla.colors"), FAINT);
+        } else if (end) {
+            infoRow(c, Tr.of("cobalmoon.sky.end.colors"), FAINT);
+        } else {
+            colorRow(c, Tr.of("cobalmoon.sky.color.sky"), () -> 0xFF000000 | cfg.skyColor, v -> cfg.skyColor = v & 0xFFFFFF);
+            colorRow(c, Tr.of("cobalmoon.sky.color.horizon"), () -> 0xFF000000 | cfg.horizonColor, v -> cfg.horizonColor = v & 0xFFFFFF);
+        }
+
+        section(c, Tr.of("cobalmoon.sky.tuning"));
+        if (!vanilla && !end) {
+            sliderRow(c, Tr.of("cobalmoon.sky.light"), Math.round(cfg.skyLight * 100) + "%", (cfg.skyLight - 0.05) / 0.95,
+                    f -> { cfg.skyLight = 0.05f + (float) f * 0.95f; atmo.save(); });
+        }
+        if (!vanilla) {
+            sliderRow(c, Tr.of("cobalmoon.sky.intensity"), Math.round(cfg.intensity * 100) + "%", cfg.intensity / 1.5,
+                    f -> { cfg.intensity = (float) f * 1.5f; atmo.save(); });
+            sliderRow(c, Tr.of("cobalmoon.sky.speed"), String.format(Locale.ROOT, "x%.1f", cfg.animationSpeed), cfg.animationSpeed / 3.0,
+                    f -> { cfg.animationSpeed = (float) f * 3f; atmo.save(); });
+            if (!st.animations) infoRow(c, Tr.of("cobalmoon.sky.speed.off"), FAINT);
+            sliderRow(c, Tr.of("cobalmoon.sky.depth"), Math.round(cfg.depth * 100) + "%", cfg.depth,
+                    f -> { cfg.depth = (float) f; atmo.save(); });
+            if (!st.depth3d) infoRow(c, Tr.of("cobalmoon.sky.depth.off"), FAINT);
+        }
+        if (cfg.fog) sliderRow(c, Tr.of("cobalmoon.sky.fog_density"), String.format(Locale.ROOT, "x%.2f", cfg.fogDensity),
+                (cfg.fogDensity - 0.25) / 2.25, f -> { cfg.fogDensity = 0.25f + (float) f * 2.25f; atmo.save(); });
+        infoRow(c, Tr.of("cobalmoon.sky.quality.now", Tr.of(st.quality.key())), FAINT);
+        cy += d(6);
+        endScroll(c, "panel", cy - start, ty, fy - ty - d(6), x + w - d(6));
+
+        // footer
+        c.fill(ix, fy, ix + iw, fy + 1, BORDER);
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.menu.live"), iw, fs(11), false), ix, fy + d(10), fs(11), false, FAINT);
+        int by = fy + d(16) + fs(11);
+        int half = (iw - d(10)) / 2;
+        Glass.button(c, ix, by, half, fbh, Glass.ellipsize(c, Tr.of("cobalmoon.menu.reset"), half - d(12), fs(13), true), false,
+                hover(ix, by, half, fbh), true, fs(13));
+        hit(ix, by, half, fbh, () -> {
+            var saved = cfg.custom.isEmpty() ? null : st.findCustom(cfg.custom);
+            if (saved != null) cfg.copySky(saved.sky());
+            else base.applyTo(cfg);
+            atmo.save();
+            soundPositive = false;
+        });
+        int vx = ix + half + d(10), vw = iw - half - d(10);
+        Glass.button(c, vx, by, vw, fbh, Glass.ellipsize(c, Tr.of("cobalmoon.sky.to_vanilla"), vw - d(12), fs(13), true), false,
+                hover(vx, by, vw, fbh), !vanilla, fs(13));
+        if (!vanilla) hit(vx, by, vw, fbh, () -> {
+            SkyPreset.VANILLA.applyTo(cfg);
+            cfg.custom = "";
+            atmo.save();
+            soundPositive = false;
+        });
+        int sy = by + fbh + d(10);
+        Glass.button(c, ix, sy, iw, fbh, Glass.ellipsize(c, Tr.of("cobalmoon.sky.save_preset"), iw - d(12), fs(13), true), true,
+                hover(ix, sy, iw, fbh), true, fs(13));
+        hit(ix, sy, iw, fbh, () -> {
+            var saved = st.saveCustom(cfg, Tr.of("cobalmoon.sky.my_sky"));
+            atmo.save();
+            atmoStatus = Tr.of("cobalmoon.sky.saved", saved.name());
+        });
     }
 
     // ---- settings page --------------------------------------------------------------------
@@ -923,6 +1347,14 @@ public final class ClientMenu {
                     f -> { l.setScale((float) (HudLayout.MIN_SCALE + f * (HudLayout.MAX_SCALE - HudLayout.MIN_SCALE))); dirty.run(); });
             sliderRow(c, Tr.of("cobalmoon.editor.opacity"), Math.round(l.opacity * 100) + "%", (l.opacity - 0.1) / 0.9,
                     f -> { l.setOpacity((float) (0.1 + f * 0.9)); dirty.run(); });
+            if (m instanceof dev.cobalmoon.core.modules.AttackIndicator) {
+                // its colours are its own settings below; here only where it sits
+                int lim = dev.cobalmoon.core.modules.AttackIndicator.OFFSET_LIMIT;
+                sliderRow(c, Tr.of("cobalmoon.attack.pos_x"), String.valueOf(l.offsetX), (l.offsetX + lim) / (2.0 * lim),
+                        f -> { l.offsetX = (int) Math.round(f * 2 * lim) - lim; dirty.run(); });
+                sliderRow(c, Tr.of("cobalmoon.attack.pos_y"), String.valueOf(l.offsetY), (l.offsetY + lim) / (2.0 * lim),
+                        f -> { l.offsetY = (int) Math.round(f * 2 * lim) - lim; dirty.run(); });
+            } else {
             if (el.supportsBackground()) {
                 toggleRow(c, Tr.of("cobalmoon.editor.background"), l.background, () -> { l.background = !l.background; dirty.run(); }, el);
                 colorRow(c, Tr.of("cobalmoon.editor.background_color"), () -> l.backgroundColor, v -> { l.backgroundColor = v; dirty.run(); });
@@ -937,13 +1369,23 @@ public final class ClientMenu {
                         f -> { l.setRgbSpeed((float) (HudLayout.MIN_RGB_SECONDS + f * (HudLayout.MAX_RGB_SECONDS - HudLayout.MIN_RGB_SECONDS))); dirty.run(); });
             }
             toggleRow(c, Tr.of("cobalmoon.editor.shadow"), l.shadow, () -> { l.shadow = !l.shadow; dirty.run(); }, el.id() + ".shadow");
+            }
+        }
+
+        if (m instanceof dev.cobalmoon.core.modules.SwingAnimations sw) swingPreview(c, sw);
+        if (m instanceof dev.cobalmoon.core.modules.BlockOverlay bo) overlayEditor(c, bo);
+        if (m instanceof dev.cobalmoon.core.modules.CustomGlint cg) glintEditor(c, cg);
+        if (m instanceof dev.cobalmoon.core.modules.TargetRing tr) ringEditor(c, tr);
+        if (m instanceof ViewModel vmm) {
+            vmActions(c, vmm, true);
+            vmBody(c, vmm);
         }
 
         List<Setting<?>> visible = m.settings().stream().filter(s -> !s.isHidden()).toList();
         if (!visible.isEmpty()) {
             section(c, Tr.of("cobalmoon.menu.options"));
             for (Setting<?> s : visible) settingRow(c, s, m);
-        } else if (els.isEmpty()) {
+        } else if (els.isEmpty() && !(m instanceof ViewModel)) {
             infoRow(c, Tr.of("cobalmoon.editor.no_settings"), FAINT);
         }
         cy += d(6);
@@ -964,6 +1406,920 @@ public final class ClientMenu {
         if (canEdit) hit(ix + half + d(10), by, iw - half - d(10), fbh, () -> editor.editLayout(m));
     }
 
+    // ---- Block Overlay editor --------------------------------------------------------------------
+
+    private static final int[] OVERLAY_PALETTE = {0xFF5B86FF, 0xFF9DB6FF, 0xFF2D55E0, 0xFF4DD8FF, 0xFF4ADE9B, 0xFFFFE066,
+            0xFFFFB84D, 0xFFFF4D6D, 0xFFFF7AD9, 0xFFB57BFF, 0xFFFFFFFF, 0xFF111111};
+
+    /** Preview, palette and hex field, above the module's regular controls. */
+    private void overlayEditor(GuiCanvas c, dev.cobalmoon.core.modules.BlockOverlay bo) {
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(150);
+        if (!measuring) {
+            RoundRect.gradient(c, rx, cy, rw, bh, d(10), 0xE6142046, 0xE6070C1C);
+            RoundRect.ring(c, rx, cy, rw, bh, d(10), BORDER);
+            isoBlock(c, rx + rw / 2f, cy + bh / 2f + d(4), Math.min(bh * 0.42f, rw * 0.3f), bo);
+        }
+        cy += bh + d(10);
+
+        section(c, Tr.of("cobalmoon.overlay.palette"));
+        var color = bo.colorSetting();
+        int sw = d(26), g = d(6), perRow = Math.max(1, (rw + g) / (sw + g));
+        for (int i = 0; i < OVERLAY_PALETTE.length; i++) {
+            int x = rx + (i % perRow) * (sw + g), y = cy + (i / perRow) * (sw + g);
+            int col = OVERLAY_PALETTE[i];
+            boolean sel = (color.get() & 0xFFFFFF) == (col & 0xFFFFFF), hov = hover(x, y, sw, sw);
+            if (!measuring) {
+                if (sel) RoundRect.glow(c, x, y, sw, sw, d(7), col, 0.8f, 3);
+                RoundRect.fill(c, x, y, sw, sw, d(7), col);
+                RoundRect.ring(c, x, y, sw, sw, d(7), sel ? 0xFFFFFFFF : hov ? BORDER_STRONG : 0x40FFFFFF);
+            }
+            hit(x, y, sw, sw, () -> color.set(col));
+        }
+        cy += ((OVERLAY_PALETTE.length + perRow - 1) / perRow) * (sw + g) + d(6);
+
+        hexRow(c, Tr.of("cobalmoon.overlay.hex"), color, "overlay.hex", () -> 0xFF000000 | bo.rgb());
+    }
+
+    /** A hex colour field: type #RRGGBB (Enter applies, Esc cancels), with a swatch of the colour now. */
+    private void hexRow(GuiCanvas c, String label, dev.cobalmoon.api.setting.ColorSetting color, String key, IntSupplier swatch) {
+        int h = d(34), fw = d(110), fx = rx + rw - fw;
+        boolean focused = key.equals(numKey);
+        String shown = focused ? numBuf.toString() : String.format(Locale.ROOT, "#%06X", color.get() & 0xFFFFFF);
+        text(c, Glass.ellipsize(c, label, fx - rx - d(44), fs(13), false), rx, cy + (h - fs(13)) / 2, fs(13), false, TEXT);
+        if (!measuring) {
+            int px = fx - d(10) - d(22);
+            RoundRect.fill(c, px, cy + (h - d(22)) / 2, d(22), d(22), d(6), swatch.getAsInt());
+            RoundRect.ring(c, px, cy + (h - d(22)) / 2, d(22), d(22), d(6), BORDER_STRONG);
+            RoundRect.fill(c, fx, cy, fw, h, d(8), FIELD);
+            RoundRect.ring(c, fx, cy, fw, h, d(8), focused ? COBALT_SOFT : hover(fx, cy, fw, h) ? BORDER_STRONG : BORDER);
+            int tw = c.uiWidth(shown, fs(13), true);
+            c.uiText(shown, fx + (fw - tw) / 2, cy + (h - fs(13)) / 2, fs(13), true, focused ? TEXT : SKY);
+            if (focused && (System.currentTimeMillis() / 530) % 2 == 0) {
+                int caret = fx + (fw + tw) / 2 + 2;
+                c.fill(caret, cy + (h - fs(13)) / 2, caret + Math.max(1, d(1.5f)), cy + (h + fs(13)) / 2 + d(2), SKY);
+            }
+        }
+        hit(fx, cy, fw, h, () -> {
+            commitNumber();
+            numKey = key;
+            numBuf.setLength(0);
+            numBuf.append(String.format(Locale.ROOT, "#%06X", color.get() & 0xFFFFFF));
+            numRawCommit = str -> {
+                Integer parsed = parseHexColor(str);
+                if (parsed != null) color.set(parsed);
+            };
+            searchFocused = false;
+            textFocus = null;
+        });
+        cy += h + d(10);
+    }
+
+    /** "#RRGGBB", "RRGGBB" or "#RGB" to an opaque colour, or null. */
+    static Integer parseHexColor(String s) {
+        String t = s.trim();
+        if (t.startsWith("#")) t = t.substring(1);
+        if (t.length() == 3) t = "" + t.charAt(0) + t.charAt(0) + t.charAt(1) + t.charAt(1) + t.charAt(2) + t.charAt(2);
+        if (t.length() != 6) return null;
+        try {
+            return 0xFF000000 | Integer.parseInt(t, 16);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** A block drawn in perspective (isometric) with the overlay on top, as it will look in game. */
+    private void isoBlock(GuiCanvas c, float cx, float cy, float s, dev.cobalmoon.core.modules.BlockOverlay bo) {
+        float[][] top = {iso(cx, cy, s, -.5f, .5f, -.5f), iso(cx, cy, s, .5f, .5f, -.5f), iso(cx, cy, s, .5f, .5f, .5f), iso(cx, cy, s, -.5f, .5f, .5f)};
+        float[][] left = {iso(cx, cy, s, -.5f, -.5f, .5f), iso(cx, cy, s, .5f, -.5f, .5f), iso(cx, cy, s, .5f, .5f, .5f), iso(cx, cy, s, -.5f, .5f, .5f)};
+        float[][] right = {iso(cx, cy, s, .5f, -.5f, -.5f), iso(cx, cy, s, .5f, -.5f, .5f), iso(cx, cy, s, .5f, .5f, .5f), iso(cx, cy, s, .5f, .5f, -.5f)};
+        polyFill(c, top, 0xFF5FA83F);
+        polyFill(c, left, 0xFF7A5232);
+        polyFill(c, right, 0xFF5E3E26);
+        // a grass fringe on the sides
+        float fr = s * 0.16f;
+        polyFill(c, new float[][]{left[3], left[2], {left[2][0], left[2][1] + fr}, {left[3][0], left[3][1] + fr}}, 0xFF4F9134);
+        polyFill(c, new float[][]{right[3], right[2], {right[2][0], right[2][1] + fr}, {right[3][0], right[3][1] + fr}}, 0xFF447F2C);
+        if (bo.drawsFill()) {
+            int f = bo.fillArgb();
+            polyFill(c, top, f);
+            polyFill(c, left, f);
+            polyFill(c, right, f);
+        }
+        if (bo.drawsOutline()) {
+            int o = bo.outlineArgb();
+            float t = Math.max(1f, bo.thickness() * d(1.1f));
+            float[][] e = {top[0], top[1], top[1], top[2], top[2], top[3], top[3], top[0],
+                    left[0], left[3], left[1], left[2], right[0], right[3], left[0], left[1], right[0], right[1]};
+            for (int i = 0; i < e.length; i += 2) line(c, e[i][0], e[i][1], e[i + 1][0], e[i + 1][1], t, o);
+        }
+    }
+
+    private static float[] iso(float cx, float cy, float s, float x, float y, float z) {
+        return new float[]{cx + (x - z) * 0.866f * s, cy + (x + z) * 0.5f * s - y * s};
+    }
+
+    /** Fills a convex polygon row by row (rows of 2 px keep the draw count low). */
+    private void polyFill(GuiCanvas c, float[][] p, int argb) {
+        float minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        for (float[] v : p) { minY = Math.min(minY, v[1]); maxY = Math.max(maxY, v[1]); }
+        int step = 2;
+        for (int y = Math.round(minY); y < Math.round(maxY); y += step) {
+            float yc = y + step / 2f, lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+            for (int i = 0; i < p.length; i++) {
+                float[] a = p[i], b = p[(i + 1) % p.length];
+                if ((a[1] <= yc && b[1] > yc) || (b[1] <= yc && a[1] > yc)) {
+                    float x = a[0] + (yc - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                    lo = Math.min(lo, x);
+                    hi = Math.max(hi, x);
+                }
+            }
+            if (hi > lo) c.fill(Math.round(lo), y, Math.round(hi), y + step, argb);
+        }
+    }
+
+    /** A thick line made of small squares along its length. */
+    private void line(GuiCanvas c, float x1, float y1, float x2, float y2, float t, int argb) {
+        float dx = x2 - x1, dy = y2 - y1, len = (float) Math.sqrt(dx * dx + dy * dy);
+        float stepLen = Math.max(1f, t * 0.6f);
+        int n = Math.max(1, (int) (len / stepLen));
+        int half = Math.max(1, Math.round(t / 2));
+        for (int i = 0; i <= n; i++) {
+            int x = Math.round(x1 + dx * i / n), y = Math.round(y1 + dy * i / n);
+            c.fill(x - half, y - half, x + half, y + half, argb);
+        }
+    }
+
+    // ---- Target Ring editor ------------------------------------------------------------------------
+
+    /** Something the pointer draws on: pressed, dragged (both in real pixels) and released. */
+    private interface Paint {
+        void down(double x, double y, boolean erase);
+
+        void drag(double x, double y);
+
+        void up();
+    }
+
+    private record PaintArea(int x, int y, int w, int h, Paint paint) {
+        boolean contains(double px, double py) { return px >= x && px < x + w && py >= y && py < y + h; }
+    }
+
+    private record ZoomArea(int x, int y, int w, int h, java.util.function.BiConsumer<Double, double[]> zoom) {}
+
+    private final List<PaintArea> paints = new ArrayList<>();
+    private final List<ZoomArea> zooms = new ArrayList<>();
+    private Paint painting;
+    private float shapeZoom = 1f, shapePanX, shapePanY; // pan in cells, from the centre
+    private int[] linePreviewEnd;
+
+    private void paintArea(int x, int y, int w, int h, Paint p) {
+        if (measuring) return;
+        Hit hit = clipped(x, y, w, h, null, null);
+        if (hit.w > 0 && hit.h > 0) paints.add(new PaintArea(hit.x, hit.y, hit.w, hit.h, p));
+    }
+
+    /** Preview, colour, presets and (for Custom) the shape editor, above the module's other options. */
+    private void ringEditor(GuiCanvas c, dev.cobalmoon.core.modules.TargetRing tr) {
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(180);
+        if (!measuring) ringPreview(c, rx, cy, rw, bh, tr);
+        cy += bh + d(10);
+
+        if (tr.shape() == dev.cobalmoon.core.targetring.RingShapes.Shape.CUSTOM) shapeEditor(c, tr);
+        settingRow(c, tr.smoothSetting(), tr);
+
+        section(c, Tr.of("cobalmoon.ring.colour_title"));
+        var color = tr.colorSetting();
+        int sw = d(26), g = d(6), perRow = Math.max(1, (rw + g) / (sw + g));
+        for (int i = 0; i < OVERLAY_PALETTE.length; i++) {
+            int x = rx + (i % perRow) * (sw + g), y = cy + (i / perRow) * (sw + g);
+            int col = OVERLAY_PALETTE[i];
+            boolean sel = (color.get() & 0xFFFFFF) == (col & 0xFFFFFF), hov = hover(x, y, sw, sw);
+            if (!measuring) {
+                if (sel) RoundRect.glow(c, x, y, sw, sw, d(7), col, 0.8f, 3);
+                RoundRect.fill(c, x, y, sw, sw, d(7), col);
+                RoundRect.ring(c, x, y, sw, sw, d(7), sel ? 0xFFFFFFFF : hov ? BORDER_STRONG : 0x40FFFFFF);
+            }
+            hit(x, y, sw, sw, () -> color.set(col));
+        }
+        cy += ((OVERLAY_PALETTE.length + perRow - 1) / perRow) * (sw + g) + d(6);
+        hexRow(c, Tr.of("cobalmoon.overlay.hex"), color, "ring.hex", color::get);
+
+        section(c, Tr.of("cobalmoon.ring.presets"));
+        List<String> names = tr.presetNames();
+        if (names.isEmpty()) infoRow(c, Tr.of("cobalmoon.ring.presets_empty"), FAINT);
+        for (int i = 0; i < names.size(); i++) {
+            int idx = i;
+            int h = d(34), bw = d(74), dw = d(34);
+            boolean hov = hover(rx, cy, rw, h);
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, rw, h, d(9), hov ? 0x26A9C1FF : 0x14A9C1FF);
+                RoundRect.ring(c, rx, cy, rw, h, d(9), BORDER);
+            }
+            text(c, Glass.ellipsize(c, names.get(i), rw - bw - dw - d(30), fs(13), false), rx + d(12), cy + (h - fs(13)) / 2, fs(13), false, TEXT);
+            int ax = rx + rw - bw - dw - d(10);
+            if (!measuring) Glass.button(c, ax, cy + d(4), bw, h - d(8), Tr.of("cobalmoon.ring.preset_apply"), true, hover(ax, cy + d(4), bw, h - d(8)), true, fs(12));
+            hit(ax, cy + d(4), bw, h - d(8), () -> { tr.applyPreset(idx); modules.markDirty(tr); });
+            int dx = rx + rw - dw - d(4);
+            if (!measuring) Glass.button(c, dx, cy + d(4), dw, h - d(8), "×", false, hover(dx, cy + d(4), dw, h - d(8)), true, fs(14));
+            hit(dx, cy + d(4), dw, h - d(8), () -> { tr.deletePreset(idx); modules.markDirty(tr); soundPositive = false; });
+            cy += h + d(6);
+        }
+        buttonRow(c, Tr.of("cobalmoon.ring.preset_save"), false, () -> { tr.savePreset(); modules.markDirty(tr); });
+    }
+
+    /**
+     * The ring as it looks in game, from slightly above, spinning around a standing figure: the half behind the
+     * figure is drawn first, the half in front after it.
+     */
+    private void ringPreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.TargetRing tr) {
+        RoundRect.gradient(c, x, y, w, h, d(10), 0xE6142046, 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        boolean on = tr.isEnabled();
+        float cx = x + w / 2f, feet = y + h * 0.78f;
+        float bodyH = h * 0.62f, R = Math.min(w * 0.36f, h * 0.55f), squash = 0.36f;
+        var p = tr.preview(System.nanoTime());
+        // floor shadow
+        c.fill(Math.round(cx - R), Math.round(feet), Math.round(cx + R), Math.round(feet) + 1, 0x18A9C1FF);
+        for (int pass = 0; pass < 2; pass++) {
+            boolean front = pass == 1;
+            if (p.body()) {
+                // body mode: the figure, then the symbol standing in front of it, facing us
+                if (!front) continue;
+                int fw = Math.round(R * 0.42f), top = Math.round(feet - bodyH);
+                RoundRect.fill(c, Math.round(cx - fw / 2f), top + Math.round(fw * 0.9f), fw, Math.round(bodyH - fw * 0.9f), Math.max(2, fw / 4), 0xCC2A3A66);
+                RoundRect.fill(c, Math.round(cx - fw * 0.32f), top, Math.round(fw * 0.64f), Math.round(fw * 0.64f), Math.max(2, fw / 5), 0xCC2A3A66);
+                float mid = feet - bodyH * 0.5f, rb = bodyH * 0.36f;
+                for (var layer : p.layers()) {
+                    for (var q : layer.quads()) {
+                        float[][] pts = new float[4][];
+                        float[][] uv = {{q.x0(), q.y0()}, {q.x0(), q.y1()}, {q.x1(), q.y1()}, {q.x1(), q.y0()}};
+                        for (int k = 0; k < 4; k++) {
+                            float u = uv[k][0], v = uv[k][1];
+                            pts[k] = new float[]{cx + (u * layer.cos() - v * layer.sin()) * rb, mid + (u * layer.sin() + v * layer.cos()) * rb};
+                        }
+                        polyFill(c, pts, on ? q.argb() : (q.argb() & 0x00FFFFFF) | (((q.argb() >>> 24) / 3) << 24));
+                    }
+                }
+                for (var pl : p.pillars()) {
+                    float px = cx + pl.x() * R, py = feet + pl.z() * R * squash;
+                    int pw = Math.max(2, Math.round(pl.width() * R));
+                    c.gradient(Math.round(px - pw / 2f), Math.round(py - bodyH * pl.height()), Math.round(px + pw / 2f), Math.round(py),
+                            pl.argb() & 0x00FFFFFF, pl.argb());
+                }
+                continue;
+            }
+            if (front) {
+                // the figure: a simple glass silhouette
+                int fw = Math.round(R * 0.42f), top = Math.round(feet - bodyH);
+                RoundRect.fill(c, Math.round(cx - fw / 2f), top + Math.round(fw * 0.9f), fw, Math.round(bodyH - fw * 0.9f), Math.max(2, fw / 4), 0xCC2A3A66);
+                RoundRect.fill(c, Math.round(cx - fw * 0.32f), top, Math.round(fw * 0.64f), Math.round(fw * 0.64f), Math.max(2, fw / 5), 0xCC2A3A66);
+            }
+            for (var layer : p.layers()) {
+                float ly = feet - bodyH * layer.height();
+                for (var q : layer.quads()) {
+                    float[][] pts = new float[4][];
+                    float zSum = 0;
+                    float[][] uv = {{q.x0(), q.y0()}, {q.x0(), q.y1()}, {q.x1(), q.y1()}, {q.x1(), q.y0()}};
+                    for (int k = 0; k < 4; k++) {
+                        float u = uv[k][0], v = uv[k][1];
+                        float X = u * layer.cos() - v * layer.sin(), Z = u * layer.sin() + v * layer.cos();
+                        zSum += Z;
+                        pts[k] = new float[]{cx + X * R, ly + Z * R * squash};
+                    }
+                    if ((zSum > 0) != front) continue;
+                    polyFill(c, pts, on ? q.argb() : (q.argb() & 0x00FFFFFF) | (((q.argb() >>> 24) / 3) << 24));
+                }
+            }
+            if (front) {
+                for (var pl : p.pillars()) {
+                    float px = cx + pl.x() * R, py = feet + pl.z() * R * squash;
+                    int pw = Math.max(2, Math.round(pl.width() * R));
+                    c.gradient(Math.round(px - pw / 2f), Math.round(py - bodyH * pl.height()), Math.round(px + pw / 2f), Math.round(py),
+                            pl.argb() & 0x00FFFFFF, pl.argb());
+                }
+            }
+        }
+        if (!on) {
+            String s = Tr.of("cobalmoon.menu.preview_off");
+            int sw = Math.min(w - d(20), c.uiWidth(s, fs(11), false));
+            c.uiText(Glass.ellipsize(c, s, w - d(20), fs(11), false), x + (w - sw) / 2, y + d(10), fs(11), false, FAINT);
+        }
+    }
+
+    /**
+     * The custom shape editor: the zoomable grid canvas on the left, the tools in a column on the right
+     * (pencil, eraser, line, stroke sizes, clear, undo/redo). Left button paints, right button erases.
+     */
+    private void shapeEditor(GuiCanvas c, dev.cobalmoon.core.modules.TargetRing tr) {
+        var ed = tr.editor();
+        section(c, Tr.of("cobalmoon.ring.editor"));
+        int n = dev.cobalmoon.core.targetring.ShapeEditor.SIZE;
+        int gap = d(12);
+        int colW = Math.max(d(96), Math.min(d(130), rw * 2 / 5));
+        int size = Math.min(rw - colW - gap, d(300));
+        int ox = rx, oy = cy;
+
+        // ---- canvas: a transparent (checkered) square with a grid, zoomed around the pan point
+        float cell = size / (float) n * shapeZoom;
+        float viewX = ox + size / 2f - (n / 2f + shapePanX) * cell, viewY = oy + size / 2f - (n / 2f + shapePanY) * cell;
+        if (!measuring) {
+            RoundRect.fill(c, ox, oy, size, size, d(8), 0xFF0B1226);
+            c.clip(ox + 1, oy + 1, ox + size - 1, oy + size - 1);
+            for (int gy = 0; gy < n; gy++) {
+                for (int gx = 0; gx < n; gx++) {
+                    int x1 = Math.round(viewX + gx * cell), y1 = Math.round(viewY + gy * cell);
+                    int x2 = Math.round(viewX + (gx + 1) * cell), y2 = Math.round(viewY + (gy + 1) * cell);
+                    if (x2 < ox || y2 < oy || x1 > ox + size || y1 > oy + size) continue;
+                    boolean on = ed.get(gx, gy);
+                    int bg = ((gx + gy) & 1) == 0 ? 0xFF141C33 : 0xFF0F162B; // checkerboard = transparent
+                    c.fill(x1, y1, x2, y2, on ? 0xFF5B86FF : bg);
+                }
+            }
+            if (cell >= 5) {
+                for (int i = 0; i <= n; i++) {
+                    int gx = Math.round(viewX + i * cell), gy = Math.round(viewY + i * cell);
+                    int col = i == n / 2 ? 0x55A9C1FF : 0x16A9C1FF; // the centre lines stand out
+                    c.fill(gx, oy, gx + 1, oy + size, col);
+                    c.fill(ox, gy, ox + size, gy + 1, col);
+                }
+            }
+            int[] ls = ed.lineStart();
+            if (ls != null && linePreviewEnd != null) {
+                line(c, viewX + (ls[0] + 0.5f) * cell, viewY + (ls[1] + 0.5f) * cell,
+                        viewX + (linePreviewEnd[0] + 0.5f) * cell, viewY + (linePreviewEnd[1] + 0.5f) * cell, Math.max(2, cell * 0.3f), 0x80FFFFFF);
+            }
+            c.endClip();
+            RoundRect.ring(c, ox, oy, size, size, d(8), BORDER_STRONG);
+        }
+        final float fCell = cell, fx = viewX, fy = viewY;
+        java.util.function.Function<double[], int[]> toCell = pt -> new int[]{
+                (int) Math.floor((pt[0] - fx) / fCell), (int) Math.floor((pt[1] - fy) / fCell)};
+        paintArea(ox, oy, size, size, new Paint() {
+            @Override public void down(double x, double y, boolean erase) {
+                int[] p = toCell.apply(new double[]{x, y});
+                ed.begin(p[0], p[1], erase);
+                linePreviewEnd = p;
+                tr.editorChanged();
+            }
+
+            @Override public void drag(double x, double y) {
+                int[] p = toCell.apply(new double[]{x, y});
+                ed.drag(p[0], p[1]);
+                linePreviewEnd = p;
+                tr.editorChanged();
+            }
+
+            @Override public void up() {
+                ed.end();
+                linePreviewEnd = null;
+                tr.editorChanged();
+                modules.markDirty(tr);
+            }
+        });
+        if (!measuring) {
+            zooms.add(new ZoomArea(ox, oy, size, size, (amount, at) -> {
+                // zoom around the pointer: the cell under it stays under it
+                double cxCell = (at[0] - fx) / fCell, cyCell = (at[1] - fy) / fCell;
+                float before = shapeZoom;
+                shapeZoom = (float) Math.max(1, Math.min(4, shapeZoom * (amount > 0 ? 1.25 : 0.8)));
+                float k = before / shapeZoom;
+                double ncx = (n / 2.0 + shapePanX) + (cxCell - (n / 2.0 + shapePanX)) * (1 - k);
+                double ncy = (n / 2.0 + shapePanY) + (cyCell - (n / 2.0 + shapePanY)) * (1 - k);
+                float limit = n / 2f * (1 - 1 / shapeZoom);
+                shapePanX = (float) Math.max(-limit, Math.min(limit, ncx - n / 2.0));
+                shapePanY = (float) Math.max(-limit, Math.min(limit, ncy - n / 2.0));
+            }));
+        }
+
+        // ---- tool column
+        int tx = ox + size + gap, ty = oy, bh = d(30), bg = d(6);
+        var tools = dev.cobalmoon.core.targetring.ShapeEditor.Tool.values();
+        for (var t : tools) {
+            String label = Tr.of("cobalmoon.ring.tool." + t.name().toLowerCase(Locale.ROOT));
+            boolean sel = ed.tool() == t;
+            if (!measuring) Glass.button(c, tx, ty, colW, bh, Glass.ellipsize(c, label, colW - d(12), fs(12), true), sel, hover(tx, ty, colW, bh), true, fs(12));
+            hit(tx, ty, colW, bh, () -> ed.setTool(t));
+            ty += bh + bg;
+        }
+        ty += d(4);
+        text(c, Tr.of("cobalmoon.ring.brush"), tx, ty, fs(11), false, MUTED);
+        ty += fs(11) + d(6);
+        int sw = (colW - 3 * d(4)) / 4;
+        for (int i = 0; i < 4; i++) {
+            int bx = tx + i * (sw + d(4)), b = i + 1;
+            if (!measuring) Glass.button(c, bx, ty, sw, bh, String.valueOf(b), ed.brush() == b, hover(bx, ty, sw, bh), true, fs(12));
+            hit(bx, ty, sw, bh, () -> ed.setBrush(b));
+        }
+        ty += bh + d(10);
+        for (int k = 0; k < 2; k++) {
+            boolean undo = k == 0;
+            String label = Tr.of(undo ? "cobalmoon.ring.undo" : "cobalmoon.ring.redo");
+            boolean can = undo ? ed.canUndo() : ed.canRedo();
+            if (!measuring) Glass.button(c, tx, ty, colW, bh, Glass.ellipsize(c, label, colW - d(12), fs(12), true), false, hover(tx, ty, colW, bh), can, fs(12));
+            hit(tx, ty, colW, bh, () -> {
+                if (undo ? ed.undo() : ed.redo()) {
+                    tr.editorChanged();
+                    modules.markDirty(tr);
+                }
+            });
+            ty += bh + bg;
+        }
+        String clear = Tr.of("cobalmoon.ring.clear");
+        if (!measuring) Glass.button(c, tx, ty, colW, bh, Glass.ellipsize(c, clear, colW - d(12), fs(12), true), false, hover(tx, ty, colW, bh), true, fs(12));
+        hit(tx, ty, colW, bh, () -> { ed.clear(); tr.editorChanged(); modules.markDirty(tr); soundPositive = false; });
+        ty += bh + bg;
+        String fit = Tr.of("cobalmoon.ring.zoom_reset");
+        if (!measuring) Glass.button(c, tx, ty, colW, bh, Glass.ellipsize(c, fit, colW - d(12), fs(12), true), false, hover(tx, ty, colW, bh), shapeZoom > 1f, fs(12));
+        hit(tx, ty, colW, bh, () -> { shapeZoom = 1f; shapePanX = shapePanY = 0f; });
+        ty += bh + bg;
+
+        cy = Math.max(oy + size, ty) + d(8);
+        for (String l : Glass.wrap(c, Tr.of("cobalmoon.ring.editor_hint", Math.round(shapeZoom * 100)), rw, fs(11), false, 2)) {
+            text(c, l, rx, cy, fs(11), false, FAINT);
+            cy += fs(11) + d(4);
+        }
+        cy += d(4);
+    }
+
+    // ---- Custom Glint editor ---------------------------------------------------------------------
+
+    private boolean glintLive;
+    private InteractionHand glintHand = InteractionHand.MAIN_HAND;
+    private ViewModel.Sample glintPrevSample;
+
+    public boolean glintLive() { return glintLive; }
+
+    /**
+     * The live preview: the menu docks to one side so the real first-person hand shows the glint. With an
+     * empty main hand a sample sword is drawn there (drawing only, as in the ViewModel preview).
+     */
+    public void setGlintLive(boolean on) {
+        if (on == glintLive) return;
+        glintLive = on;
+        var player = Minecraft.getInstance().player;
+        if (on) {
+            glintPrevSample = ViewModel.sample();
+            boolean empty = player == null || player.getMainHandItem().isEmpty();
+            ViewModel.setPreview(true, empty ? ViewModel.Sample.SWORD : ViewModel.Sample.HELD);
+        } else {
+            ViewModel.setPreview(false, glintPrevSample);
+        }
+        jumpScroll("glint");
+    }
+
+    /** Above the module's options: a moving sample of the glint, the live-preview button and each hand's look. */
+    private void glintEditor(GuiCanvas c, dev.cobalmoon.core.modules.CustomGlint g) {
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(110);
+        if (!measuring) glintSwatch(c, rx, cy, rw, bh, g, g.hand(glintHand));
+        cy += bh + d(10);
+        buttonRow(c, Tr.of("cobalmoon.glint.live"), true, () -> setGlintLive(true));
+        glintBody(c, g);
+    }
+
+    private void glintBody(GuiCanvas c, dev.cobalmoon.core.modules.CustomGlint g) {
+        section(c, Tr.of("cobalmoon.glint.hands"));
+        cy = vmChips(c, new String[]{Tr.of("cobalmoon.vm.hand.main"), Tr.of("cobalmoon.vm.hand.off")},
+                glintHand == InteractionHand.MAIN_HAND ? 0 : 1, i -> {
+                    commitNumber();
+                    glintHand = i == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+                });
+        var h = g.hand(glintHand);
+        settingRow(c, h.enabled, g);
+        if (!h.enabled.get()) return;
+        section(c, Tr.of("cobalmoon.attack.appearance"));
+        settingRow(c, h.style, g);
+        String hk = glintHand == InteractionHand.MAIN_HAND ? "main" : "off";
+        if (h.usesColours()) {
+            settingRow(c, h.gradient, g);
+            settingRow(c, h.color, g);
+            hexRow(c, Tr.of(h.gradient.get() ? "cobalmoon.glint.hex1" : "cobalmoon.overlay.hex"), h.color, "glint." + hk + ".hex1", h.color::get);
+            if (h.gradient.get()) {
+                settingRow(c, h.color2, g);
+                hexRow(c, Tr.of("cobalmoon.glint.hex2"), h.color2, "glint." + hk + ".hex2", h.color2::get);
+            }
+        }
+        settingRow(c, h.opacity, g);
+        settingRow(c, h.intensity, g);
+        section(c, Tr.of("cobalmoon.glint.motion"));
+        settingRow(c, h.speed, g);
+        settingRow(c, h.direction, g);
+        settingRow(c, h.scale, g);
+    }
+
+    /**
+     * The hand's glint texture tiled in a dark card and scrolled the way it moves on the item: the texture is
+     * added light, so over black it looks just like the shine itself.
+     */
+    private void glintSwatch(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.CustomGlint g,
+                             dev.cobalmoon.core.modules.CustomGlint.Hand hand) {
+        RoundRect.fill(c, x, y, w, h, d(10), 0xF0050810);
+        if (!g.isEnabled() || !hand.enabled.get() || !dev.cobalmoon.core.glint.GlintRender.ready(hand.hand) || !c.canDrawTextures()) {
+            String s = Tr.of(g.isEnabled() && hand.enabled.get() ? "cobalmoon.glint.preparing" : "cobalmoon.menu.preview_off");
+            int sw = Math.min(w - d(20), c.uiWidth(s, fs(12), false));
+            c.uiText(Glass.ellipsize(c, s, w - d(20), fs(12), false), x + (w - sw) / 2, y + (h - fs(12)) / 2, fs(12), false, FAINT);
+        } else {
+            int tile = Math.max(8, Math.round(d(96) * hand.scale.get().floatValue()));
+            double a = Math.toRadians(hand.direction.get());
+            double off = ((System.currentTimeMillis() * hand.speed.get()) % 6000.0) / 6000.0 * tile;
+            int ox = Math.floorMod((int) Math.round(-Math.cos(a) * off), tile), oy = Math.floorMod((int) Math.round(Math.sin(a) * off), tile);
+            c.clip(x + 1, y + 1, x + w - 1, y + h - 1);
+            String path = dev.cobalmoon.core.glint.GlintRender.texturePath(hand.hand);
+            for (int ty = y - tile + oy; ty < y + h; ty += tile) {
+                for (int tx = x - tile + ox; tx < x + w; tx += tile) {
+                    c.imageRegion(path, tx, ty, tile, tile, 0, 0, 1, 1, 1, 1, 0xFFFFFFFF);
+                }
+            }
+            c.endClip();
+        }
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+    }
+
+    /** The live preview: a narrow glass panel beside the hand being edited, the rest of the screen clear. */
+    private void drawGlintDock(GuiCanvas c, dev.cobalmoon.core.modules.CustomGlint g) {
+        int m = Math.max(d(14), Math.round(Math.min(W, H) * 0.03f));
+        int w = Math.min(Math.max(d(360), Math.round(W * 0.3f)), W / 2);
+        var player = Minecraft.getInstance().player;
+        boolean editingRight = (glintHand == InteractionHand.MAIN_HAND) == (player == null || player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT);
+        int x = editingRight ? m : W - m - w, y = m, h = H - 2 * m;
+        RoundRect.glow(c, x, y, w, h, d(16), COBALT, 0.35f, Math.max(3, d(7)));
+        Glass.panel(c, x, y, w, h, d(16), 0xB80C1530, BORDER_STRONG);
+        int p = d(16), ix = x + p, iw = w - 2 * p, ty = y + p;
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.glint.live.title"), iw - d(40), fs(17), true), ix, ty, fs(17), true, TEXT);
+        int xs = d(28), xx = ix + iw - xs;
+        boolean xh = hover(xx, ty - d(4), xs, xs);
+        if (xh) RoundRect.fill(c, xx, ty - d(4), xs, xs, d(8), 0x33A9C1FF);
+        RoundRect.ring(c, xx, ty - d(4), xs, xs, d(8), xh ? BORDER_STRONG : BORDER);
+        int xw = c.uiWidth("×", fs(17), false);
+        text(c, "×", xx + (xs - xw) / 2, ty - d(4) + (xs - fs(17)) / 2 - d(1), fs(17), false, xh ? TEXT : MUTED);
+        hit(xx, ty - d(4), xs, xs, () -> { setGlintLive(false); soundPositive = false; });
+        ty += fs(17) + d(6);
+        for (String l : Glass.wrap(c, Tr.of(g.isEnabled() ? "cobalmoon.glint.live.sub" : "cobalmoon.glint.live.off"), iw, fs(11), false, 3)) {
+            text(c, l, ix, ty, fs(11), false, g.isEnabled() ? MUTED : WARN);
+            ty += fs(11) + d(4);
+        }
+        ty += d(4);
+        int footH = d(34) + d(16);
+        int bodyH = y + h - p - footH - ty;
+        float off = beginScroll(c, "glint", x + 1, ty, w - 2, bodyH);
+        rx = ix;
+        rw = iw;
+        cy = ty - Math.round(off);
+        int start = cy;
+        rowChange = () -> modules.markDirty(g);
+        glintBody(c, g);
+        cy += d(6);
+        endScroll(c, "glint", cy - start, ty, bodyH, x + w - d(6));
+        rx = ix;
+        rw = iw;
+        cy = y + h - p - d(34) - d(8);
+        buttonPair(c, Tr.of("cobalmoon.menu.reset"), false, () -> resetModule(g), Tr.of("cobalmoon.glint.live.done"), true, () -> setGlintLive(false));
+    }
+
+    // ---- ViewModel editor ------------------------------------------------------------------------
+
+    private boolean vmLive;
+    private InteractionHand vmHand = InteractionHand.MAIN_HAND;
+    private SwingAnimations.ItemKind vmKind; // null = general
+    private String numKey;
+    private final StringBuilder numBuf = new StringBuilder();
+    private java.util.function.Consumer<Float> numCommit;
+
+    /** True while the world must stay sharp behind the menu (atmosphere page, ViewModel live preview). */
+    public boolean clearView() { return page == Page.ATMOSPHERE || vmLive || glintLive; }
+
+    public boolean viewModelLive() { return vmLive; }
+
+    public void setViewModelLive(boolean on) {
+        vmLive = on;
+        ViewModel.setPreview(on, ViewModel.sample());
+        jumpScroll("vm");
+    }
+
+    /** Called when the menu closes: the sample item must never stay in your hand. */
+    public void onClose() {
+        if (vmLive) setViewModelLive(false);
+        if (glintLive) setGlintLive(false);
+        commitNumber();
+    }
+
+    /** For text-like fields (the hex colour): receives the raw text instead of a number. */
+    private java.util.function.Consumer<String> numRawCommit;
+
+    private void commitNumber() {
+        if (numKey == null) return;
+        String s = numBuf.toString().replace(',', '.').trim();
+        var commit = numCommit;
+        var raw = numRawCommit;
+        numKey = null;
+        numCommit = null;
+        numRawCommit = null;
+        if (raw != null) {
+            raw.accept(s);
+            return;
+        }
+        try {
+            if (!s.isEmpty() && !s.equals("-") && !s.equals(".")) commit.accept(Float.parseFloat(s));
+        } catch (NumberFormatException ignored) {
+            // not a number: keep the old value
+        }
+    }
+
+    /** The transform being edited (the hand and item type chosen above it). */
+    private ViewModel.Transform vmTarget(ViewModel vm) {
+        var st = vm.state();
+        ViewModel.Hands h = vmKind == null ? st.general : st.kinds.get(vmKind);
+        return vmHand == InteractionHand.MAIN_HAND ? h.main : h.off;
+    }
+
+    /** Applies an edit with an undo step, keeps values safe and saves. */
+    private void vmEdit(ViewModel vm, Runnable change) {
+        vm.checkpoint();
+        change.run();
+        vmTarget(vm).clamp();
+        vm.save();
+    }
+
+    /** The editor body (shared by the module panel and the live preview dock), drawn at rx/rw/cy. */
+    private void vmBody(GuiCanvas c, ViewModel vm) {
+        var st = vm.state();
+        boolean offFollows = vmHand == InteractionHand.OFF_HAND && st.link != ViewModel.Link.INDEPENDENT;
+
+        // which hand, how they are linked
+        cy += d(4);
+        cy = vmChips(c, new String[]{Tr.of("cobalmoon.vm.hand.main"), Tr.of("cobalmoon.vm.hand.off")},
+                vmHand == InteractionHand.MAIN_HAND ? 0 : 1, i -> {
+                    commitNumber();
+                    vmHand = i == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+                    if (vmLive) jumpScroll("vm");
+                });
+        text(c, Tr.of("cobalmoon.vm.link").toUpperCase(Locale.ROOT), rx, cy + d(6), fs(10), true, FAINT);
+        cy += fs(10) + d(12);
+        ViewModel.Link[] links = ViewModel.Link.values();
+        String[] linkNames = new String[links.length];
+        for (int i = 0; i < links.length; i++) linkNames[i] = Tr.of("cobalmoon.vm.link." + links[i].name().toLowerCase(Locale.ROOT));
+        cy = vmChips(c, linkNames, st.link.ordinal(), i -> vmEdit(vm, () -> st.link = links[i]));
+
+        // item type
+        text(c, Tr.of("cobalmoon.vm.kind").toUpperCase(Locale.ROOT), rx, cy + d(6), fs(10), true, FAINT);
+        cy += fs(10) + d(12);
+        SwingAnimations.ItemKind[] kinds = {null, SwingAnimations.ItemKind.WEAPONS, SwingAnimations.ItemKind.TOOLS, SwingAnimations.ItemKind.BLOCKS,
+                SwingAnimations.ItemKind.FOOD, SwingAnimations.ItemKind.BOWS, SwingAnimations.ItemKind.SHIELDS};
+        String[] kindNames = new String[kinds.length];
+        int sel = 0;
+        for (int i = 0; i < kinds.length; i++) {
+            kindNames[i] = kinds[i] == null ? Tr.of("cobalmoon.vm.kind.general") : Tr.of("cobalmoon.swing.kind." + kinds[i].name().toLowerCase(Locale.ROOT));
+            if (kinds[i] == vmKind) sel = i;
+        }
+        cy = vmChips(c, kindNames, sel, i -> {
+            commitNumber();
+            vmKind = kinds[i];
+        });
+        if (vmKind != null) {
+            ViewModel.Hands h = st.kinds.get(vmKind);
+            toggleRow(c, Tr.of("cobalmoon.vm.kind.own", kindNames[sel]), h.enabled, () -> vmEdit(vm, () -> {
+                h.enabled = !h.enabled;
+                if (h.enabled && h.main.isDefault() && h.off.isDefault()) { // start from the general look
+                    h.main.copyFrom(st.general.main);
+                    h.off.copyFrom(st.general.off);
+                }
+            }), "vm.kind." + vmKind);
+            if (!h.enabled) {
+                infoRow(c, Tr.of("cobalmoon.vm.kind.uses_general"), FAINT);
+                return;
+            }
+        }
+        if (offFollows) {
+            infoRow(c, Tr.of(st.link == ViewModel.Link.MIRROR ? "cobalmoon.vm.off.mirror" : "cobalmoon.vm.off.same"), MUTED);
+            buttonRow(c, Tr.of("cobalmoon.vm.off.separate"), false, () -> vmEdit(vm, () -> {
+                ViewModel.Hands h = vmKind == null ? st.general : st.kinds.get(vmKind);
+                h.off.copyFrom(st.link == ViewModel.Link.MIRROR ? h.main.mirrored() : h.main);
+                st.link = ViewModel.Link.INDEPENDENT;
+            }));
+            return;
+        }
+
+        ViewModel.Transform t = vmTarget(vm);
+        String key = (vmKind == null ? "g" : vmKind.name()) + "." + vmHand.name() + ".";
+        section(c, Tr.of("cobalmoon.vm.position"));
+        numRow(c, vm, "X", t.x, -2, 2, ViewModel.Transform.POS, 0.01f, 2, v -> t.x = v, key + "x");
+        numRow(c, vm, "Y", t.y, -2, 2, ViewModel.Transform.POS, 0.01f, 2, v -> t.y = v, key + "y");
+        numRow(c, vm, "Z", t.z, -2, 2, ViewModel.Transform.POS, 0.01f, 2, v -> t.z = v, key + "z");
+        section(c, Tr.of("cobalmoon.vm.rotation"));
+        numRow(c, vm, Tr.of("cobalmoon.vm.axis", "X"), t.rotX, -180, 180, 180, 1f, 0, v -> t.rotX = v, key + "rx");
+        numRow(c, vm, Tr.of("cobalmoon.vm.axis", "Y"), t.rotY, -180, 180, 180, 1f, 0, v -> t.rotY = v, key + "ry");
+        numRow(c, vm, Tr.of("cobalmoon.vm.axis", "Z"), t.rotZ, -180, 180, 180, 1f, 0, v -> t.rotZ = v, key + "rz");
+        section(c, Tr.of("cobalmoon.vm.scale"));
+        numRow(c, vm, Tr.of("cobalmoon.vm.size"), t.scale, 0.1f, 3f, ViewModel.Transform.SCALE_MAX, 0.01f, 2, v -> t.scale = v, key + "s");
+        numRow(c, vm, "X", t.scaleX, 0.1f, 3f, ViewModel.Transform.SCALE_MAX, 0.01f, 2, v -> t.scaleX = v, key + "sx");
+        numRow(c, vm, "Y", t.scaleY, 0.1f, 3f, ViewModel.Transform.SCALE_MAX, 0.01f, 2, v -> t.scaleY = v, key + "sy");
+        numRow(c, vm, "Z", t.scaleZ, 0.1f, 3f, ViewModel.Transform.SCALE_MAX, 0.01f, 2, v -> t.scaleZ = v, key + "sz");
+        section(c, Tr.of("cobalmoon.vm.stretch"));
+        numRow(c, vm, Tr.of("cobalmoon.vm.stretch.x"), t.stretchX, 0.25f, 3f, ViewModel.Transform.SCALE_MAX, 0.01f, 2, v -> t.stretchX = v, key + "tx");
+        numRow(c, vm, Tr.of("cobalmoon.vm.stretch.y"), t.stretchY, 0.25f, 3f, ViewModel.Transform.SCALE_MAX, 0.01f, 2, v -> t.stretchY = v, key + "ty");
+        numRow(c, vm, Tr.of("cobalmoon.vm.stretch.z"), t.stretchZ, 0.25f, 3f, ViewModel.Transform.SCALE_MAX, 0.01f, 2, v -> t.stretchZ = v, key + "tz");
+        section(c, Tr.of("cobalmoon.vm.perspective"));
+        numRow(c, vm, Tr.of("cobalmoon.vm.fov"), t.fov, 20f, 140f, ViewModel.Transform.FOV_MAX, 1f, 0, v -> t.fov = v, key + "fov");
+        numRow(c, vm, Tr.of("cobalmoon.vm.depth"), t.depth, -1f, 2f, ViewModel.Transform.DEPTH, 0.01f, 2, v -> t.depth = v, key + "depth");
+        infoRow(c, Tr.of("cobalmoon.vm.perspective.note"), FAINT);
+        if (st.link == ViewModel.Link.INDEPENDENT) {
+            buttonRow(c, Tr.of(vmHand == InteractionHand.MAIN_HAND ? "cobalmoon.vm.mirror_to_off" : "cobalmoon.vm.mirror_to_main"), false,
+                    () -> vmEdit(vm, () -> {
+                        ViewModel.Hands h = vmKind == null ? st.general : st.kinds.get(vmKind);
+                        if (vmHand == InteractionHand.MAIN_HAND) h.off.copyFrom(h.main.mirrored());
+                        else h.main.copyFrom(h.off.mirrored());
+                    }));
+        }
+    }
+
+    /** A row of equal chips; returns the y below. */
+    private int vmChips(GuiCanvas c, String[] labels, int active, IntConsumer pick) {
+        int chH = d(28), x = rx, y = cy;
+        for (int i = 0; i < labels.length; i++) {
+            int cw = c.uiWidth(labels[i], fs(12), i == active) + Math.max(10, chH / 2) * 2;
+            if (x + cw > rx + rw && x > rx) {
+                x = rx;
+                y += chH + d(6);
+            }
+            if (!measuring) Glass.chip(c, x, y, chH, labels[i], i == active, hover(x, y, cw, chH), fs(12));
+            int idx = i;
+            hit(x, y, cw, chH, () -> pick.accept(idx));
+            x += cw + d(6);
+        }
+        return y + chH + d(10);
+    }
+
+    /**
+     * A value with a slider for quick changes (over the usual range) and a number field for exact values,
+     * which accepts the whole safe range (beyond the slider's).
+     */
+    private void numRow(GuiCanvas c, ViewModel vm, String label, float value, float smin, float smax, float hard, float step, int decimals,
+                        java.util.function.Consumer<Float> set, String key) {
+        int h = d(52);
+        String shown = numKey != null && numKey.equals(key) ? numBuf.toString() : String.format(Locale.ROOT, "%." + decimals + "f", value);
+        int fw = d(78), fh = d(26), fx = rx + rw - fw, fy = cy + d(2);
+        text(c, Glass.ellipsize(c, label, rw - fw - d(10), fs(13), false), rx, cy + d(6), fs(13), false, TEXT);
+        boolean focused = numKey != null && numKey.equals(key), fhov = hover(fx, fy, fw, fh);
+        if (!measuring) {
+            RoundRect.fill(c, fx, fy, fw, fh, d(7), FIELD);
+            RoundRect.ring(c, fx, fy, fw, fh, d(7), focused ? COBALT_SOFT : fhov ? BORDER_STRONG : BORDER);
+            int tw = c.uiWidth(shown, fs(12), focused);
+            c.uiText(shown, fx + fw - d(8) - tw, fy + (fh - fs(12)) / 2, fs(12), focused, focused ? TEXT : SKY);
+            if (focused && (System.currentTimeMillis() / 530) % 2 == 0) {
+                c.fill(fx + fw - d(6), fy + (fh - fs(12)) / 2, fx + fw - d(6) + Math.max(1, d(1.5f)), fy + (fh + fs(12)) / 2 + d(2), SKY);
+            }
+        }
+        float hardMin = smin < 0 ? -hard : Math.min(smin, ViewModel.Transform.SCALE_MIN), hardMax = hard;
+        java.util.function.Consumer<Float> safe = v -> vmEdit(vm, () -> set.accept(Math.max(hardMin, Math.min(hardMax, v))));
+        hit(fx, fy, fw, fh, () -> {
+            commitNumber();
+            numKey = key;
+            numBuf.setLength(0);
+            numBuf.append(String.format(Locale.ROOT, "%." + decimals + "f", value));
+            numCommit = safe;
+            searchFocused = false;
+            textFocus = null;
+        });
+        int sy = cy + d(30), sh = d(18), kx = d(8);
+        double f = Math.max(0, Math.min(1, (value - smin) / (smax - smin)));
+        boolean shov = hover(rx, sy - d(4), rw, sh + d(8));
+        if (!measuring) Glass.slider(c, rx + kx, sy, rw - 2 * kx, sh, f, shov);
+        slideHit(rx, sy - d(4), rw, sh + d(8), rx + kx, rw - 2 * kx, fr -> {
+            float v = smin + (float) fr * (smax - smin);
+            v = Math.round(v / step) * step;
+            safe.accept(v);
+        });
+        cy += h;
+    }
+
+    /** Undo, reset this hand, reset everything (and, in the panel, the live preview). */
+    private void vmActions(GuiCanvas c, ViewModel vm, boolean withPreviewButton) {
+        int h = d(34), g = d(8), w3 = (rw - 2 * g) / 3;
+        cy += d(4);
+        String[] labels = {Tr.of("cobalmoon.vm.undo"), Tr.of("cobalmoon.vm.reset_hand"), Tr.of("cobalmoon.vm.reset_all")};
+        for (int i = 0; i < 3; i++) {
+            int x = rx + i * (w3 + g), w = i == 2 ? rw - 2 * (w3 + g) : w3;
+            boolean enabled = i != 0 || vm.canUndo();
+            if (!measuring) Glass.button(c, x, cy, w, h, Glass.ellipsize(c, labels[i], w - d(10), fs(12), true), false, hover(x, cy, w, h), enabled, fs(12));
+            int idx = i;
+            if (enabled) hit(x, cy, w, h, () -> {
+                commitNumber();
+                soundPositive = false;
+                switch (idx) {
+                    case 0 -> vm.undo();
+                    case 1 -> vmEdit(vm, () -> vmTarget(vm).copyFrom(new ViewModel.Transform()));
+                    default -> vm.resetAll();
+                }
+            });
+        }
+        cy += h + d(8);
+        if (withPreviewButton) {
+            if (!measuring) Glass.button(c, rx, cy, rw, h, Tr.of("cobalmoon.vm.live"), true, hover(rx, cy, rw, h), true, fs(13));
+            hit(rx, cy, rw, h, () -> setViewModelLive(true));
+            cy += h + d(8);
+        }
+    }
+
+    /** Live preview: a slim editor docked on the side away from the hand being edited, the world sharp behind. */
+    private void drawViewModelDock(GuiCanvas c, ViewModel vm) {
+        int m = Math.max(d(14), Math.round(Math.min(W, H) * 0.03f));
+        int w = Math.min(Math.max(d(360), Math.round(W * 0.3f)), W / 2);
+        var player = Minecraft.getInstance().player;
+        boolean editingRight = (vmHand == InteractionHand.MAIN_HAND) == (player == null || player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT);
+        int x = editingRight ? m : W - m - w, y = m, h = H - 2 * m;
+        RoundRect.glow(c, x, y, w, h, d(16), COBALT, 0.35f, Math.max(3, d(7)));
+        Glass.panel(c, x, y, w, h, d(16), 0xB80C1530, BORDER_STRONG);
+        int p = d(16), ix = x + p, iw = w - 2 * p, ty = y + p;
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.vm.live.title"), iw - d(40), fs(17), true), ix, ty, fs(17), true, TEXT);
+        int xs = d(28), xx = ix + iw - xs;
+        boolean xh = hover(xx, ty - d(4), xs, xs);
+        if (xh) RoundRect.fill(c, xx, ty - d(4), xs, xs, d(8), 0x33A9C1FF);
+        RoundRect.ring(c, xx, ty - d(4), xs, xs, d(8), xh ? BORDER_STRONG : BORDER);
+        int xw = c.uiWidth("×", fs(17), false);
+        text(c, "×", xx + (xs - xw) / 2, ty - d(4) + (xs - fs(17)) / 2 - d(1), fs(17), false, xh ? TEXT : MUTED);
+        hit(xx, ty - d(4), xs, xs, () -> { setViewModelLive(false); soundPositive = false; });
+        ty += fs(17) + d(6);
+        for (String l : Glass.wrap(c, Tr.of("cobalmoon.vm.live.sub"), iw, fs(11), false, 3)) {
+            text(c, l, ix, ty, fs(11), false, MUTED);
+            ty += fs(11) + d(4);
+        }
+        ty += d(8);
+        // sample item chips (fixed, above the scrolling controls)
+        rx = ix;
+        rw = iw;
+        cy = ty;
+        ViewModel.Sample[] samples = ViewModel.Sample.values();
+        String[] names = new String[samples.length];
+        for (int i = 0; i < samples.length; i++) names[i] = Tr.of("cobalmoon.vm.sample." + samples[i].name().toLowerCase(Locale.ROOT));
+        text(c, Tr.of("cobalmoon.vm.sample").toUpperCase(Locale.ROOT), rx, cy, fs(10), true, FAINT);
+        cy += fs(10) + d(8);
+        cy = vmChips(c, names, ViewModel.sample().ordinal(), i -> ViewModel.setPreview(true, samples[i]));
+        int bodyTop = cy;
+        int footH = d(34) + d(16);
+        int bodyH = y + h - p - footH - bodyTop;
+        float off = beginScroll(c, "vm", x + 1, bodyTop, w - 2, bodyH);
+        rx = ix;
+        rw = iw;
+        cy = bodyTop - Math.round(off);
+        int start = cy;
+        rowChange = vm::save;
+        vmBody(c, vm);
+        cy += d(6);
+        endScroll(c, "vm", cy - start, bodyTop, bodyH, x + w - d(6));
+        rx = ix;
+        rw = iw;
+        cy = y + h - p - d(34) - d(8);
+        vmActions(c, vm, false);
+    }
+
+    /** Swing animations: the attack and use movements, looping with the current settings. */
+    private void swingPreview(GuiCanvas c, dev.cobalmoon.core.modules.SwingAnimations sw) {
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(140);
+        int half = (rw - d(10)) / 2;
+        swingBox(c, sw, dev.cobalmoon.core.modules.SwingAnimations.Action.ATTACK, rx, cy, half, bh);
+        swingBox(c, sw, dev.cobalmoon.core.modules.SwingAnimations.Action.USE, rx + half + d(10), cy, rw - half - d(10), bh);
+        cy += bh + d(10);
+    }
+
+    private void swingBox(GuiCanvas c, dev.cobalmoon.core.modules.SwingAnimations sw, dev.cobalmoon.core.modules.SwingAnimations.Action action,
+                          int x, int y, int w, int h) {
+        if (measuring) return;
+        RoundRect.fill(c, x, y, w, h, d(10), 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        boolean attack = action == dev.cobalmoon.core.modules.SwingAnimations.Action.ATTACK;
+        text(c, Glass.ellipsize(c, Tr.of(attack ? "cobalmoon.swing.preview.attack" : "cobalmoon.swing.preview.use"), w - d(16), fs(11), true),
+                x + d(10), y + d(8), fs(11), true, MUTED);
+        var player = Minecraft.getInstance().player;
+        net.minecraft.world.item.ItemStack held = player != null ? player.getMainHandItem() : net.minecraft.world.item.ItemStack.EMPTY;
+        net.minecraft.world.item.ItemStack stack = !held.isEmpty() ? held
+                : new net.minecraft.world.item.ItemStack(attack ? net.minecraft.world.item.Items.DIAMOND_SWORD : net.minecraft.world.item.Items.GOLDEN_APPLE);
+        var s = sw.settings(action);
+        float dur = s.durationMs();
+        long cycle = (long) dur + 650; // the movement, then a short pause
+        long now = System.currentTimeMillis();
+        long loop = now / cycle;
+        float t = Math.min(1f, (now % cycle) / dur);
+        var anim = sw.previewAnim(action, loop, stack);
+        org.joml.Matrix4f m = new org.joml.Matrix4f();
+        dev.cobalmoon.core.modules.SwingAnimations.transform(m, anim, t, s.amplitude(), 1);
+        org.joml.Vector3f o = m.transformPosition(new org.joml.Vector3f());
+        org.joml.Vector3f up = m.transformPosition(new org.joml.Vector3f(0f, 0.4f, 0f)).sub(o);
+        float angle = (float) Math.atan2(up.x, up.y);
+        float k = d(150);
+        float scale = Math.max(0.4f, 1f + o.z * 1.1f) * d(3.4f);
+        float cxp = x + w / 2f + o.x * k, cyp = y + h / 2f + d(8) - o.y * k;
+        c.pushRotated(cxp, cyp, scale, angle);
+        c.item(stack, -8, -8);
+        c.pop();
+        String name = Tr.of("cobalmoon.swing.anim." + anim.name().toLowerCase(Locale.ROOT));
+        if (!s.enabled()) name = Tr.of("cobalmoon.swing.off");
+        int nw = c.uiWidth(name, fs(11), false);
+        text(c, Glass.ellipsize(c, name, w - d(16), fs(11), false), x + Math.max(d(8), (w - nw) / 2), y + h - fs(11) - d(10), fs(11), false, SKY);
+    }
+
     private void resetModule(Module m) {
         for (Setting<?> s : m.settings()) s.reset();
         for (HudElement e : m.hudElements()) e.resetLayout();
@@ -980,7 +2336,6 @@ public final class ClientMenu {
                 Bounds b = HudRenderer.bounds(e, c, true);
                 float k = Math.min(gs * 1.5f, Math.min((rw - d(24)) / (float) Math.max(1, b.w()), (bh - d(24)) / (float) Math.max(1, b.h())));
                 float tx = rx + rw / 2f - (b.x() + b.w() / 2f) * k, ty = cy + bh / 2f - (b.y() + b.h() / 2f) * k;
-                int[] prevClip = clip;
                 int x1 = rx + 1, y1 = cy + 1, x2 = rx + rw - 1, y2 = cy + bh - 1;
                 if (clip != null) {
                     x1 = Math.max(x1, clip[0]); y1 = Math.max(y1, clip[1]);
@@ -993,8 +2348,7 @@ public final class ClientMenu {
                         HudRenderer.render(e, c, true, t -> CobalmoonClient.LOG.warn("HUD element {} failed to render", e.id(), t));
                     } finally {
                         c.pop();
-                        c.endClip();
-                        if (prevClip != null) c.clip(prevClip[0], prevClip[1], prevClip[2], prevClip[3]);
+                        c.endClip(); // the scissor is a stack: this already brings back the enclosing clip
                     }
                 }
             } else {
@@ -1217,10 +2571,21 @@ public final class ClientMenu {
 
     public boolean mouseClicked(double mxGui, double myGui, int button) {
         double px = mxGui * gs, py = myGui * gs;
+        commitNumber(); // clicking elsewhere confirms a number being typed
         boolean wasSearch = searchFocused;
         StringSetting wasText = textFocus;
         searchFocused = false;
         textFocus = null;
+        if (button == 0 || button == 1) {
+            for (int i = paints.size() - 1; i >= 0; i--) {
+                PaintArea a = paints.get(i);
+                if (a.contains(px, py)) {
+                    painting = a.paint();
+                    painting.down(px, py, button == 1);
+                    return true;
+                }
+            }
+        }
         if (button != 0) return true;
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit h = hits.get(i);
@@ -1242,17 +2607,32 @@ public final class ClientMenu {
     }
 
     public boolean mouseDragged(double mxGui, double myGui) {
+        if (painting != null) {
+            painting.drag(mxGui * gs, myGui * gs);
+            return true;
+        }
         if (sliding == null) return false;
         sliding.slide.accept(mxGui * gs);
         return true;
     }
 
     public void mouseReleased() {
+        if (painting != null) {
+            Paint p = painting;
+            painting = null;
+            p.up();
+        }
         sliding = null;
     }
 
     public boolean mouseScrolled(double mxGui, double myGui, double amount) {
         double px = mxGui * gs, py = myGui * gs;
+        for (ZoomArea z : zooms) {
+            if (px >= z.x() && px < z.x() + z.w() && py >= z.y() && py < z.y() + z.h()) {
+                z.zoom().accept(amount, new double[]{px, py});
+                return true;
+            }
+        }
         for (Area a : areas) {
             if (px >= a.x && px < a.x + a.w && py >= a.y && py < a.y + a.h) {
                 float max = scrollMax.getOrDefault(a.id, 0);
@@ -1265,9 +2645,23 @@ public final class ClientMenu {
     }
 
     /** True while a text input (search or a text setting) has the keyboard. */
-    public boolean typing() { return searchFocused || textFocus != null; }
+    public boolean typing() { return searchFocused || textFocus != null || numKey != null; }
 
     public boolean keyPressed(int key) {
+        if (numKey != null) {
+            if (key == KEY_RETURN) commitNumber();
+            else if (key == KEY_ESCAPE) { numKey = null; numCommit = null; }
+            else if (key == KEY_BACKSPACE && !numBuf.isEmpty()) numBuf.setLength(numBuf.length() - 1);
+            return true;
+        }
+        if (vmLive && key == KEY_ESCAPE) {
+            setViewModelLive(false);
+            return true;
+        }
+        if (glintLive && key == KEY_ESCAPE) {
+            setGlintLive(false);
+            return true;
+        }
         if (textFocus != null) {
             if (key == KEY_BACKSPACE) {
                 String v = textFocus.get();
@@ -1301,12 +2695,28 @@ public final class ClientMenu {
                 select(null);
                 return true;
             }
+            if (skyPanel) {
+                skyPanel = false;
+                return true;
+            }
         }
         return false;
     }
 
     public boolean charTyped(String s) {
         if (s.isEmpty() || s.chars().anyMatch(ch -> ch < 32 || ch == 127)) return false;
+        if (numKey != null) {
+            for (char ch : s.toCharArray()) {
+                if (numRawCommit != null) { // hex colour: 0-9, a-f and a leading #
+                    boolean hex = Character.digit(ch, 16) >= 0 || (ch == '#' && numBuf.isEmpty());
+                    if (hex && numBuf.length() < 7) numBuf.append(Character.toUpperCase(ch));
+                } else if ((Character.isDigit(ch) || ch == '.' || ch == ',' || (ch == '-' && numBuf.isEmpty())) && numBuf.length() < 10) {
+                    numBuf.append(ch);
+                }
+            }
+            return true;
+        }
+        if (vmLive || glintLive) return false;
         if (textFocus != null) {
             String v = textFocus.get() + s;
             if (v.length() <= textFocus.maxLength()) {

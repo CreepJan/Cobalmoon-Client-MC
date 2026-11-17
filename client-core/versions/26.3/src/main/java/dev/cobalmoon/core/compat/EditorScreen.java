@@ -46,7 +46,8 @@ public final class EditorScreen extends Screen {
     /** The client menu sits on the softly blurred world; the layout view keeps the game sharp to place the HUD. */
     @Override
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        if (editor.panelsVisible() && editor.replay() == null) extractBlurredBackground(g);
+        if (editor.panelsVisible() && editor.replay() == null
+                && !editor.menu().clearView()) extractBlurredBackground(g); // the sky stays sharp while you change it
     }
 
     @Override

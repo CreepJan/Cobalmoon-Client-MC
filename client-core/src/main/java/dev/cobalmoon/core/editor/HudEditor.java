@@ -575,6 +575,7 @@ public final class HudEditor {
 
     /** Called when the screen closes: persist everything now. */
     public void close() {
+        menu.onClose();
         Widgets.TextField.blur();
         CobalmoonClient.flushConfig();
     }

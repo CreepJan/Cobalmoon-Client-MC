@@ -73,4 +73,40 @@ public final class Platform {
     public static net.minecraft.world.entity.EntityType<net.minecraft.world.entity.LightningBolt> lightningBolt() {
         return net.minecraft.world.entity.EntityType.LIGHTNING_BOLT;
     }
+
+    /**
+     * Block Overlay (1.21.11): replaces the selection outline from Fabric's "before block outline" event,
+     * drawing into the same immediate buffers vanilla uses for its own outline (depth-tested).
+     */
+    public static void registerBlockOverlay() {
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.BEFORE_BLOCK_OUTLINE.register((ctx, outline) -> {
+            var m = dev.cobalmoon.core.modules.BlockOverlay.get();
+            if (m == null || ctx.consumers() == null) return true; // vanilla outline
+            var cam = ctx.worldState().cameraRenderState.pos;
+            var pos = outline.pos();
+            double ox = pos.getX() - cam.x, oy = pos.getY() - cam.y, oz = pos.getZ() - cam.z;
+            var shape = outline.shape();
+            var pose = ctx.matrices().last();
+            if (m.drawsFill()) {
+                dev.cobalmoon.core.modules.BlockOverlay.drawFill(pose, ctx.consumers().getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads()),
+                        shape, ox, oy, oz, m.fillArgb());
+            }
+            if (m.drawsOutline()) {
+                var type = m.translucentOutline() ? net.minecraft.client.renderer.rendertype.RenderTypes.linesTranslucent()
+                        : net.minecraft.client.renderer.rendertype.RenderTypes.lines();
+                dev.cobalmoon.core.modules.BlockOverlay.drawOutline(pose, ctx.consumers().getBuffer(type), shape, ox, oy, oz, m.outlineArgb(), m.thickness());
+            }
+            return false; // ours replaces vanilla's: never two outlines
+        });
+    }
+
+    /** Target Ring: drawn after the entities (depth-tested, so walls hide it). */
+    public static void registerTargetRing() {
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.TargetRing.module();
+            if (m == null || !m.isEnabled() || ctx.consumers() == null) return;
+            var cam = ctx.worldState().cameraRenderState.pos;
+            m.draw(ctx.matrices().last(), ctx.consumers().getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads()), cam);
+        });
+    }
 }

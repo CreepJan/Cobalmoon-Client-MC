@@ -73,4 +73,45 @@ public final class Platform {
     public static net.minecraft.world.entity.EntityType<net.minecraft.world.entity.LightningBolt> lightningBolt() {
         return net.minecraft.world.entity.EntityTypes.LIGHTNING_BOLT;
     }
+
+    /**
+     * Block Overlay (26.x): replaces the selection outline from Fabric's "before block outline" event,
+     * queueing the geometry on the same submit queue vanilla uses for its own outline (depth-tested).
+     */
+    public static void registerBlockOverlay() {
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register((ctx, outline) -> {
+            var m = dev.cobalmoon.core.modules.BlockOverlay.get();
+            if (m == null) return true; // vanilla outline
+            var cam = ctx.levelState().cameraRenderState.pos;
+            var pos = outline.pos();
+            double ox = pos.getX() - cam.x, oy = pos.getY() - cam.y, oz = pos.getZ() - cam.z;
+            var shape = outline.shape();
+            var collector = ctx.submitNodeCollector();
+            var pose = ctx.poseStack();
+            if (m.drawsFill()) {
+                int c = m.fillArgb();
+                collector.submitCustomGeometry(pose, net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads(),
+                        (p, vc) -> dev.cobalmoon.core.modules.BlockOverlay.drawFill(p, vc, shape, ox, oy, oz, c));
+            }
+            if (m.drawsOutline()) {
+                int c = m.outlineArgb();
+                float w = m.thickness();
+                var type = m.translucentOutline() ? net.minecraft.client.renderer.rendertype.RenderTypes.linesTranslucent()
+                        : net.minecraft.client.renderer.rendertype.RenderTypes.lines();
+                collector.submitCustomGeometry(pose, type, (p, vc) -> dev.cobalmoon.core.modules.BlockOverlay.drawOutline(p, vc, shape, ox, oy, oz, c, w));
+            }
+            return false; // ours replaces vanilla's: never two outlines
+        });
+    }
+
+    /** Target Ring: drawn with the level's other geometry (depth-tested, so walls hide it). */
+    public static void registerTargetRing() {
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.TargetRing.module();
+            if (m == null || !m.isEnabled()) return;
+            var cam = ctx.levelState().cameraRenderState.pos;
+            ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads(),
+                    (p, vc) -> m.draw(p, vc, cam));
+        });
+    }
 }

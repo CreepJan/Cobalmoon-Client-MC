@@ -86,7 +86,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new CombatHudModules.Crits());
         modules.register(new StatusHudModules.Armor());
         modules.register(new StatusHudModules.Potions());
-        modules.register(new StatusHudModules.Cooldown());
+        modules.register(new dev.cobalmoon.core.modules.AttackIndicator());
         modules.register(new StatusHudModules.Timers());
         modules.register(new dev.cobalmoon.core.modules.ExtraHudModules.Inventory());
         modules.register(new dev.cobalmoon.core.modules.ExtraHudModules.Music());
@@ -100,9 +100,16 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new VisualModules.NoFog());
         modules.register(new VisualModules.Particles());
         modules.register(new VisualModules.Hitsounds());
+        modules.register(new dev.cobalmoon.core.modules.SwingAnimations());
+        modules.register(new dev.cobalmoon.core.modules.ViewModel());
+        modules.register(new dev.cobalmoon.core.modules.BlockOverlay());
+        modules.register(new dev.cobalmoon.core.modules.CustomGlint());
+        modules.register(new dev.cobalmoon.core.modules.TargetRing());
+        Platform.registerBlockOverlay();
+        Platform.registerTargetRing();
         modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.TimeOfDay());
         modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.Weather());
-        modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.SkyColor());
+        modules.register(new dev.cobalmoon.core.atmosphere.Atmosphere());
         modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.AmbientParticles());
         modules.register(new dev.cobalmoon.core.modules.KillEffectModules.Lightning());
         modules.register(new dev.cobalmoon.core.modules.KillEffectModules.Burst());
@@ -153,6 +160,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         KeyMapping editorKey = Platform.registerKey("key.cobalmoon.editor", com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT);
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             combat.tick(client);
+            dev.cobalmoon.core.glint.GlintRender.tick();
             bus.post(Events.ClientTick.INSTANCE);
             while (editorKey.consumeClick()) {
                 if (!Platform.isScreenOpen()) openEditor();
@@ -163,7 +171,10 @@ public final class CobalmoonClient implements ClientModInitializer {
         List<KeyMapping> ownKeys = new ArrayList<>(slotKeys);
         ownKeys.add(editorKey);
         ownKeys.add(zoomKey);
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> repairSdlKeys(client, ownKeys));
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            repairSdlKeys(client, ownKeys);
+            dev.cobalmoon.core.atmosphere.ColorGrade.init(); // before any post effect can load
+        });
 
         if (!store.failedReads().isEmpty()) {
             LOG.warn("Could not read config {}; defaults used, broken files kept as .bak", store.failedReads());

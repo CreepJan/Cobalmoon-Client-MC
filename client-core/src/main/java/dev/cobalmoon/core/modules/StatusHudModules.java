@@ -204,41 +204,6 @@ public final class StatusHudModules {
 
     // -----------------------------------------------------------------------------------------
 
-    /** Attack cooldown (weapon charge) as a bar. */
-    public static final class Cooldown extends Module {
-        private final BooleanSetting hideWhenReady = setting(new BooleanSetting("hide_ready", "cobalmoon.setting.cooldown.hide_ready", true));
-        private final NumberSetting width = setting(new NumberSetting("width", "cobalmoon.setting.cooldown.width", 40, 16, 120, 2));
-
-        public Cooldown() {
-            super("cooldown", "cobalmoon.module.cooldown", "cobalmoon.module.cooldown.desc", Category.HUD);
-            HudLayout l = new HudLayout(Anchor.CENTER, 0, 14);
-            hud(new HudElement("cooldown", "cobalmoon.module.cooldown", l) {
-                float strength(boolean preview) {
-                    Player p = Minecraft.getInstance().player;
-                    return p == null ? (preview ? 0.6f : 1f) : p.getAttackStrengthScale(0f);
-                }
-
-                @Override
-                protected boolean shouldRender() {
-                    return !hideWhenReady.get() || strength(false) < 1f;
-                }
-
-                @Override public int width(HudCanvas c, boolean preview) { return width.intValue() + 4; }
-
-                @Override public int height(HudCanvas c, boolean preview) { return 7; }
-
-                @Override
-                public void render(HudCanvas c, boolean preview) {
-                    float s = Math.max(0, Math.min(1, strength(preview)));
-                    int w = width.intValue();
-                    c.fill(2, 2, 2 + Math.round(w * s), 5, s >= 1f ? layout().accentColor : layout().textColor);
-                }
-            });
-        }
-    }
-
-    // -----------------------------------------------------------------------------------------
-
     /** Ender pearl and golden apple cooldowns (as the server sets them) and the nearest lit TNT. */
     public static final class Timers extends Module {
         private final NumberSetting tntRadius = setting(new NumberSetting("tnt_radius", "cobalmoon.setting.timers.tnt_radius", 12, 4, 32, 1));

@@ -24,7 +24,16 @@
     "SliderStyleMixin",
     "WeatherMixin",
     "AtmosphereTimeMixin",
-    "SkyColorMixin"
+    "SkyColorMixin",
+    "SkyLayersMixin",
+    "GradeMixin",
+    "UseKeyMixin",
+    "SwingTriggerMixin",
+    "HandAnimMixin",
+    "ViewModelSampleMixin",
+    "AttackIndicatorMixin",
+    "GlintItemMixin",
+    "GlintBuffersMixin"
   ],
   "injectors": {
     "defaultRequire": 1

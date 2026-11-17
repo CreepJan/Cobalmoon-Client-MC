@@ -54,6 +54,12 @@ public interface GuiCanvas extends HudCanvas {
         }
     }
 
+    /** Scale of the current transform (1 = no push applied), to draw at whole physical pixels. */
+    default float poseScale() { return 1f; }
+
+    /** Like {@link #push}, then turns by {@code radians} (clockwise on screen) around (x, y). */
+    default void pushRotated(float x, float y, float scale, float radians) { push(x, y, scale); }
+
     /** Whether {@link #imageRegion} draws (false for canvases without a GPU, e.g. in unit tests). */
     default boolean canDrawTextures() { return false; }
 
