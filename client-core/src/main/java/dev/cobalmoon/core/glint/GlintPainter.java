@@ -110,6 +110,9 @@ public final class GlintPainter {
         return t * t * (3 - 2 * t);
     }
 
+    /** HSV (0..1 each) to RGB 0..1, for previews elsewhere. */
+    public static float[] hsvPublic(float h, float s, float v) { return hsv(h, s, v); }
+
     static float[] hsv(float h, float s, float v) {
         float i = (float) Math.floor(h * 6), f = h * 6 - i;
         float p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);

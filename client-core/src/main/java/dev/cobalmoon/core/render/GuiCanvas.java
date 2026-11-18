@@ -54,6 +54,12 @@ public interface GuiCanvas extends HudCanvas {
         }
     }
 
+    /**
+     * Draws a player's head (face and hat layer) from the skin the client already has cached for that player, as
+     * the tab list does. Returns false, drawing nothing, when the client has no skin for them.
+     */
+    default boolean playerHead(java.util.UUID id, int x, int y, int size) { return false; }
+
     /** Scale of the current transform (1 = no push applied), to draw at whole physical pixels. */
     default float poseScale() { return 1f; }
 

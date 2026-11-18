@@ -41,6 +41,15 @@ public final class VersionCanvas implements GuiCanvas {
     }
 
     @Override
+    public boolean playerHead(java.util.UUID id, int x, int y, int size) {
+        var conn = Minecraft.getInstance().getConnection();
+        var info = conn == null || id == null ? null : conn.getPlayerInfo(id);
+        if (info == null) return false;
+        net.minecraft.client.gui.components.PlayerFaceRenderer.draw(g, info.getSkin(), x, y, size);
+        return true;
+    }
+
+    @Override
     public float poseScale() {
         var m = g.pose();
         return (float) Math.hypot(m.m00(), m.m01());

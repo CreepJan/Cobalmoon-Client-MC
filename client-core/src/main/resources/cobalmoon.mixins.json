@@ -10,6 +10,8 @@
     "MouseScrollMixin",
     "MultiPlayerGameModeMixin",
     "OverlayTextureMixin",
+    "HitColorStateMixin",
+    "HitColorRowMixin",
     "ChatMixin",
     "FireMixin",
     "FogMixin",
@@ -33,7 +35,10 @@
     "ViewModelSampleMixin",
     "AttackIndicatorMixin",
     "GlintItemMixin",
-    "GlintBuffersMixin"
+    "GlintBuffersMixin",
+    "DamageCameraMixin",
+    "FreeLookMouseMixin",
+    "FreeLookCameraMixin"
   ],
   "injectors": {
     "defaultRequire": 1

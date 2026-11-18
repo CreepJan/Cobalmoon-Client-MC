@@ -9,7 +9,7 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 /**
- * "World colours": brightness, contrast, saturation and warm/cool tone, applied by one full-screen post pass
+ * "World colours" (Atmosphere) and the Saturation module: brightness, contrast, saturation and warm/cool tone, applied by one full-screen post pass
  * ({@code assets/cobalmoon/post_effect/color_grade.json}) only while some value differs from neutral.
  *
  * <p>The values reach the shader through a 1x1 texture registered under the name the post effect asks for
@@ -42,9 +42,12 @@ public final class ColorGrade {
     /** Whether the post pass should run this frame; also refreshes the parameter texture. Render thread. */
     public static boolean update() {
         SkyConfig c = Atmosphere.active();
-        boolean want = c != null && c.gradeActive();
+        boolean atmo = c != null && c.gradeActive();
+        float extra = dev.cobalmoon.core.modules.Saturation.factor();
+        boolean want = atmo || Math.abs(extra - 1f) > 0.005f;
         if (want && params != null) {
-            int px = encode(c.brightness, c.contrast, c.saturation, c.temperature);
+            int px = encode(atmo ? c.brightness : 0f, atmo ? c.contrast : 1f, combinedSaturation(atmo ? c.saturation : 1f, extra),
+                    atmo ? c.temperature : 0f);
             if (px != lastPixel || dirty) {
                 params.getPixels().setPixel(0, 0, px);
                 params.upload();
@@ -57,6 +60,14 @@ public final class ColorGrade {
     }
 
     public static boolean active() { return active; }
+
+    /**
+     * Atmosphere's saturation and the Saturation module's, combined: they multiply (so 50 % and 50 % is 25 %,
+     * and either at 100 % leaves the other as it is), within the pass's 0..200 % range.
+     */
+    public static float combinedSaturation(float atmosphere, float module) {
+        return Math.max(0f, Math.min(2f, atmosphere * module));
+    }
 
     /**
      * Packs the four values into one ARGB pixel, 0..1 per channel (the shader unpacks them the same way):

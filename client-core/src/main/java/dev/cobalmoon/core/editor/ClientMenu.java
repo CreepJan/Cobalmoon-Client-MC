@@ -332,7 +332,8 @@ public final class ClientMenu {
             }
             setGlintLive(false);
         }
-        boolean seeThrough = page == Page.ATMOSPHERE; // the sky must stay visible while you change it
+        boolean seeThrough = page == Page.ATMOSPHERE // the sky must stay visible while you change it
+                || selected instanceof dev.cobalmoon.core.modules.Saturation; // as must the colours
         if (!seeThrough) c.fill(0, 0, W, H, 0x590A1022); // a light night tint over the blurred world
         int m = Math.max(d(14), Math.round(Math.min(W, H) * 0.035f));
         int wx = m, wy = m, ww = W - 2 * m, wh = H - 2 * m, r = d(18);
@@ -1369,6 +1370,14 @@ public final class ClientMenu {
                         f -> { l.setRgbSpeed((float) (HudLayout.MIN_RGB_SECONDS + f * (HudLayout.MAX_RGB_SECONDS - HudLayout.MIN_RGB_SECONDS))); dirty.run(); });
             }
             toggleRow(c, Tr.of("cobalmoon.editor.shadow"), l.shadow, () -> { l.shadow = !l.shadow; dirty.run(); }, el.id() + ".shadow");
+            if (m instanceof dev.cobalmoon.core.modules.TargetHud) {
+                // where it sits, from the centre of the screen (also movable in the HUD editor)
+                int lim = 220;
+                sliderRow(c, Tr.of("cobalmoon.attack.pos_x"), String.valueOf(l.offsetX), (l.offsetX + lim) / (2.0 * lim),
+                        f -> { l.offsetX = (int) Math.round(f * 2 * lim) - lim; dirty.run(); });
+                sliderRow(c, Tr.of("cobalmoon.attack.pos_y"), String.valueOf(l.offsetY), (l.offsetY + lim) / (2.0 * lim),
+                        f -> { l.offsetY = (int) Math.round(f * 2 * lim) - lim; dirty.run(); });
+            }
             }
         }
 
@@ -1376,6 +1385,11 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.BlockOverlay bo) overlayEditor(c, bo);
         if (m instanceof dev.cobalmoon.core.modules.CustomGlint cg) glintEditor(c, cg);
         if (m instanceof dev.cobalmoon.core.modules.TargetRing tr) ringEditor(c, tr);
+        if (m instanceof dev.cobalmoon.core.modules.HitColorModule hc) hitColorEditor(c, hc);
+        if (m instanceof dev.cobalmoon.core.modules.FreeLook fl) freeLookEditor(c, fl);
+        if (m instanceof dev.cobalmoon.core.modules.Hitbox hb) hitboxEditor(c, hb);
+        if (m instanceof dev.cobalmoon.core.modules.Saturation sat) saturationEditor(c, sat);
+        if (m instanceof dev.cobalmoon.core.modules.DamageNumbers dn) damageEditor(c, dn);
         if (m instanceof ViewModel vmm) {
             vmActions(c, vmm, true);
             vmBody(c, vmm);
@@ -1385,7 +1399,7 @@ public final class ClientMenu {
         if (!visible.isEmpty()) {
             section(c, Tr.of("cobalmoon.menu.options"));
             for (Setting<?> s : visible) settingRow(c, s, m);
-        } else if (els.isEmpty() && !(m instanceof ViewModel)) {
+        } else if (els.isEmpty() && !(m instanceof ViewModel) && !(m instanceof dev.cobalmoon.core.modules.Saturation)) {
             infoRow(c, Tr.of("cobalmoon.editor.no_settings"), FAINT);
         }
         cy += d(6);
@@ -1550,6 +1564,308 @@ public final class ClientMenu {
         }
     }
 
+    // ---- colour palette ----------------------------------------------------------------------------
+
+    /** The Cobalmoon palette as swatches, then the hex field, for one colour setting. */
+    private void paletteRow(GuiCanvas c, dev.cobalmoon.api.setting.ColorSetting color, String hexKey) {
+        int sw = d(26), g = d(6), perRow = Math.max(1, (rw + g) / (sw + g));
+        for (int i = 0; i < OVERLAY_PALETTE.length; i++) {
+            int x = rx + (i % perRow) * (sw + g), y = cy + (i / perRow) * (sw + g);
+            int col = OVERLAY_PALETTE[i];
+            boolean sel = (color.get() & 0xFFFFFF) == (col & 0xFFFFFF), hov = hover(x, y, sw, sw);
+            if (!measuring) {
+                if (sel) RoundRect.glow(c, x, y, sw, sw, d(7), col, 0.8f, 3);
+                RoundRect.fill(c, x, y, sw, sw, d(7), col);
+                RoundRect.ring(c, x, y, sw, sw, d(7), sel ? 0xFFFFFFFF : hov ? BORDER_STRONG : 0x40FFFFFF);
+            }
+            hit(x, y, sw, sw, () -> color.set(col));
+        }
+        cy += ((OVERLAY_PALETTE.length + perRow - 1) / perRow) * (sw + g) + d(6);
+        hexRow(c, Tr.of("cobalmoon.overlay.hex"), color, hexKey, color::get);
+    }
+
+    // ---- Damage Numbers editor ---------------------------------------------------------------------
+
+    /** A server warning when it hides health, the preview, then the damage and heal colours. */
+    private void damageEditor(GuiCanvas c, dev.cobalmoon.core.modules.DamageNumbers dn) {
+        String warn = dn.playersHidden() && dn.mobsHidden() ? "cobalmoon.dmg.hidden_all"
+                : dn.playersHidden() ? "cobalmoon.dmg.hidden_players" : dn.mobsHidden() ? "cobalmoon.dmg.hidden_mobs" : null;
+        if (warn != null) {
+            List<String> lines = Glass.wrap(c, Tr.of(warn), rw - d(24), fs(12), false, 6);
+            int nh = d(12) * 2 + lines.size() * (fs(12) + d(4));
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, rw, nh, d(10), 0x26FFC86B);
+                RoundRect.ring(c, rx, cy, rw, nh, d(10), withAlpha(WARN, 0x66));
+            }
+            int ly = cy + d(12);
+            for (String l : lines) {
+                text(c, l, rx + d(12), ly, fs(12), false, WARN);
+                ly += fs(12) + d(4);
+            }
+            cy += nh + d(10);
+        }
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(170);
+        if (!measuring) damagePreview(c, rx, cy, rw, bh, dn);
+        cy += bh + d(10);
+        section(c, Tr.of("cobalmoon.dmg.damage_color"));
+        paletteRow(c, dn.damageColorSetting(), "dmg.hex");
+        if (dn.showsHeals()) {
+            section(c, Tr.of("cobalmoon.dmg.heal_color"));
+            paletteRow(c, dn.healColorSetting(), "heal.hex");
+        }
+    }
+
+    private void damagePreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.DamageNumbers dn) {
+        RoundRect.gradient(c, x, y, w, h, d(10), 0xE6142046, 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        boolean on = dn.isEnabled();
+        float cx = x + w / 2f, feet = y + h * 0.9f, bodyH = h * 0.5f, block = bodyH / 1.8f;
+        int fw = Math.round(block * 0.6f), top = Math.round(feet - bodyH);
+        RoundRect.fill(c, Math.round(cx - fw / 2f), top + Math.round(fw * 0.9f), fw, Math.round(bodyH - fw * 0.9f), Math.max(2, fw / 4), 0xCC2A3A66);
+        RoundRect.fill(c, Math.round(cx - fw * 0.32f), top, Math.round(fw * 0.64f), Math.round(fw * 0.64f), Math.max(2, fw / 5), 0xCC2A3A66);
+        c.clip(x + 1, y + 1, x + w - 1, y + h - 1);
+        float head = feet - bodyH * 0.9f;
+        int px = Math.round(fs(13) * dn.sizeFactor() * 1.2f);
+        for (var n : dn.preview(System.currentTimeMillis())) {
+            float a = on ? n.alpha() : n.alpha() * 0.35f;
+            dev.cobalmoon.core.modules.DamageNumbers.drawNumber(c, n.text(), cx + n.x() * block * 1.6f, head - n.y() * block, px, n.argb(), a, n.scale());
+        }
+        c.endClip();
+        if (!on) {
+            String s = Tr.of("cobalmoon.menu.preview_off");
+            int sw = Math.min(w - d(20), c.uiWidth(s, fs(11), false));
+            c.uiText(Glass.ellipsize(c, s, w - d(20), fs(11), false), x + (w - sw) / 2, y + d(10), fs(11), false, FAINT);
+        }
+    }
+
+    // ---- Saturation editor --------------------------------------------------------------------------
+
+    /** Notice when shaders take over, the before/after strip, the slider with its number field, and reset. */
+    private void saturationEditor(GuiCanvas c, dev.cobalmoon.core.modules.Saturation sat) {
+        if (dev.cobalmoon.core.modules.Saturation.blockedByShaders()) {
+            List<String> lines = Glass.wrap(c, Tr.of("cobalmoon.saturation.shaders"), rw - d(24), fs(12), false, 5);
+            int nh = d(12) * 2 + lines.size() * (fs(12) + d(4));
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, rw, nh, d(10), 0x26FFC86B);
+                RoundRect.ring(c, rx, cy, rw, nh, d(10), withAlpha(WARN, 0x66));
+            }
+            int ly = cy + d(12);
+            for (String l : lines) {
+                text(c, l, rx + d(12), ly, fs(12), false, WARN);
+                ly += fs(12) + d(4);
+            }
+            cy += nh + d(10);
+        }
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        float f = sat.isEnabled() ? (float) (sat.percent() / dev.cobalmoon.core.modules.Saturation.NORMAL) : 1f;
+        int stripH = d(26), labelW = Math.min(d(96), rw / 3);
+        for (int row = 0; row < 2; row++) {
+            String label = Tr.of(row == 0 ? "cobalmoon.saturation.before" : "cobalmoon.saturation.after");
+            text(c, Glass.ellipsize(c, label, labelW - d(8), fs(11), false), rx, cy + (stripH - fs(11)) / 2, fs(11), false, MUTED);
+            int sx = rx + labelW, sw = rw - labelW;
+            if (!measuring) {
+                // the spectrum, then some everyday colours (grass, sky, skin, lava), as the shader would show them
+                int[] samples = {0x5DA03A, 0x7BA4FF, 0xC8916B, 0xFF7A1A, 0x8C5BD6};
+                int specW = sw * 3 / 5, step = Math.max(1, d(2));
+                for (int x = 0; x < specW; x += step) {
+                    float[] rgb = dev.cobalmoon.core.glint.GlintPainter.hsvPublic(x / (float) specW, 0.75f, 0.95f);
+                    int col = (Math.round(rgb[0] * 255) << 16) | (Math.round(rgb[1] * 255) << 8) | Math.round(rgb[2] * 255);
+                    if (row == 1) col = dev.cobalmoon.core.modules.Saturation.apply(col, f);
+                    c.fill(sx + x, cy, sx + Math.min(specW, x + step), cy + stripH, 0xFF000000 | col);
+                }
+                int bw = (sw - specW - d(4)) / samples.length;
+                for (int i = 0; i < samples.length; i++) {
+                    int col = row == 1 ? dev.cobalmoon.core.modules.Saturation.apply(samples[i], f) : samples[i];
+                    int bx = sx + specW + d(4) + i * bw;
+                    c.fill(bx, cy, bx + bw - d(2), cy + stripH, 0xFF000000 | col);
+                }
+                RoundRect.ring(c, sx - 1, cy - 1, sw + 2, stripH + 2, d(4), BORDER);
+            }
+            cy += stripH + d(8);
+        }
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.saturation.live"), rw, fs(11), false), rx, cy, fs(11), false, FAINT);
+        cy += fs(11) + d(10);
+
+        section(c, Tr.of("cobalmoon.saturation.value"));
+        numRow(c, null, Tr.of("cobalmoon.saturation.percent"), (float) sat.percent(), 0f, 200f, 200f, 1f, 0,
+                v -> { sat.setPercent(v); modules.markDirty(sat); }, "saturation.percent");
+        if (!measuring) {
+            // where 100 % (normal) sits on the slider
+            int kx = d(8), tx = rx + kx + Math.round((rw - 2 * kx) * 0.5f);
+            c.fill(tx, cy - d(26), tx + 1, cy - d(18), 0x80A9C1FF);
+        }
+        buttonRow(c, Tr.of("cobalmoon.saturation.reset"), false, () -> { sat.setPercent(100); modules.markDirty(sat); });
+    }
+
+    // ---- FreeLook editor ----------------------------------------------------------------------------
+
+    private boolean bindingFreeLook;
+
+    /** Status, the key (press to assign, with a reset to Left Alt) and a warning when another binding shares it. */
+    private void freeLookEditor(GuiCanvas c, dev.cobalmoon.core.modules.FreeLook fl) {
+        section(c, Tr.of("cobalmoon.freelook.status_title"));
+        boolean live = dev.cobalmoon.core.modules.FreeLook.overridesCamera();
+        String status = Tr.of(!fl.isEnabled() ? "cobalmoon.freelook.status_off" : live ? "cobalmoon.freelook.status_live" : "cobalmoon.freelook.status_ready");
+        int sh = d(34);
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, sh, d(9), live ? 0x334ADE9B : 0x14A9C1FF);
+            RoundRect.ring(c, rx, cy, rw, sh, d(9), live ? 0x804ADE9B : BORDER);
+            int dot = d(8);
+            RoundRect.fill(c, rx + d(12), cy + (sh - dot) / 2, dot, dot, dot / 2, !fl.isEnabled() ? 0xFF55607A : live ? 0xFF4ADE9B : 0xFF5B86FF);
+        }
+        text(c, Glass.ellipsize(c, status, rw - d(40), fs(12), false), rx + d(28), cy + (sh - fs(12)) / 2, fs(12), false, TEXT);
+        cy += sh + d(10);
+
+        section(c, Tr.of("cobalmoon.freelook.key_title"));
+        var key = fl.key();
+        String keyName = bindingFreeLook ? Tr.of("cobalmoon.freelook.press_key")
+                : key == null ? "-" : key.getTranslatedKeyMessage().getString();
+        int h = d(34), bw = Math.min(d(150), rw / 2);
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.freelook.key"), rw - bw - d(10), fs(13), false), rx, cy + (h - fs(13)) / 2, fs(13), false, TEXT);
+        int bx = rx + rw - bw;
+        if (!measuring) Glass.button(c, bx, cy, bw, h, Glass.ellipsize(c, keyName, bw - d(12), fs(12), true), bindingFreeLook, hover(bx, cy, bw, h), true, fs(12));
+        hit(bx, cy, bw, h, () -> { commitNumber(); bindingFreeLook = !bindingFreeLook; });
+        cy += h + d(8);
+        buttonRow(c, Tr.of("cobalmoon.freelook.key_reset"), false, () -> { bindingFreeLook = false; fl.resetKey(); });
+        java.util.List<String> conflicts = fl.conflicts();
+        if (!conflicts.isEmpty()) {
+            StringBuilder names = new StringBuilder();
+            for (String n : conflicts) {
+                if (!names.isEmpty()) names.append(", ");
+                names.append(Tr.of(n));
+            }
+            List<String> lines = Glass.wrap(c, Tr.of("cobalmoon.freelook.conflict", names), rw - d(24), fs(12), false, 5);
+            int nh = d(12) * 2 + lines.size() * (fs(12) + d(4));
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, rw, nh, d(10), 0x26FFC86B);
+                RoundRect.ring(c, rx, cy, rw, nh, d(10), withAlpha(WARN, 0x66));
+            }
+            int ly = cy + d(12);
+            for (String l : lines) {
+                text(c, l, rx + d(12), ly, fs(12), false, WARN);
+                ly += fs(12) + d(4);
+            }
+            cy += nh + d(10);
+        }
+    }
+
+    // ---- Hit Colour editor --------------------------------------------------------------------------
+
+    /** A small figure, as it looks normally and as it flashes (blended like the game's entity shader). */
+    private static final int[] HIT_FIGURE = {
+            0, 0, 1, 1, 1, 1, 0, 0,
+            0, 0, 1, 2, 2, 1, 0, 0,
+            0, 0, 2, 3, 3, 2, 0, 0,
+            0, 0, 2, 2, 2, 2, 0, 0,
+            0, 4, 4, 4, 4, 4, 4, 0,
+            4, 4, 5, 4, 4, 5, 4, 4,
+            2, 4, 4, 4, 4, 4, 4, 2,
+            2, 4, 5, 4, 4, 5, 4, 2,
+            0, 4, 4, 4, 4, 4, 4, 0,
+            0, 6, 6, 6, 6, 6, 6, 0,
+            0, 6, 6, 0, 0, 6, 6, 0,
+            0, 6, 6, 0, 0, 6, 6, 0,
+            0, 7, 7, 0, 0, 7, 7, 0};
+    private static final int[] HIT_PALETTE = {0, 0x3B2A1E, 0xC69C7A, 0x3A5BA8, 0x2E9E9A, 0x237573, 0x3B3F8C, 0x55565E};
+
+    private void hitColorEditor(GuiCanvas c, dev.cobalmoon.core.modules.HitColorModule hc) {
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(150);
+        if (!measuring) hitColorPreview(c, rx, cy, rw, bh, hc);
+        cy += bh + d(10);
+        section(c, Tr.of("cobalmoon.ring.colour_title"));
+        paletteRow(c, hc.colorSetting(), "hitcolor.hex");
+    }
+
+    private void hitColorPreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.HitColorModule hc) {
+        RoundRect.gradient(c, x, y, w, h, d(10), 0xE6142046, 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        // a hit, its duration, its fade, then a pause; the same strength curve as in game
+        double dur = hc.setting("duration").get() instanceof Number n ? n.doubleValue() : 0.5;
+        double fd = hc.setting("fade").get() instanceof Number n2 ? n2.doubleValue() : 0.15;
+        long cycle = Math.round((dur + fd + 0.7) * 1000);
+        long t = System.currentTimeMillis() % cycle;
+        float level = hc.isEnabled() ? dev.cobalmoon.core.modules.HitColorModule.level(t, dur, fd) : 0f;
+        int[] rows = dev.cobalmoon.core.modules.HitColorModule.rows(hc.colorSetting().get(), hc.opacity());
+        float now = level <= 0 ? 0f : dev.cobalmoon.core.modules.HitColorModule.effectOf(rows[dev.cobalmoon.core.modules.HitColorModule.rowFor(level)]);
+        float full = dev.cobalmoon.core.modules.HitColorModule.effectOf(rows[rows.length - 1]);
+        int cell = Math.max(2, Math.min((h - d(40)) / 13, (w / 2 - d(30)) / 8));
+        int fw = cell * 8, fh = cell * 13, top = y + d(12);
+        String[] labels = {Tr.of("cobalmoon.hitcolor.at_peak"), Tr.of("cobalmoon.hitcolor.live")};
+        float[] effects = {full, now};
+        for (int k = 0; k < 2; k++) {
+            int cx = x + w * (2 * k + 1) / 4 - fw / 2;
+            for (int i = 0; i < HIT_FIGURE.length; i++) {
+                int p = HIT_FIGURE[i];
+                if (p == 0) continue;
+                int base = HIT_PALETTE[p];
+                int col = blend(hc.colorSetting().get(), base, effects[k]);
+                int px = cx + (i % 8) * cell, py = top + (i / 8) * cell;
+                c.fill(px, py, px + cell, py + cell, 0xFF000000 | col);
+            }
+            String l = labels[k] + "  " + Math.round(effects[k] * 100) + " %";
+            int lw = Math.min(w / 2 - d(10), c.uiWidth(l, fs(11), false));
+            c.uiText(Glass.ellipsize(c, l, w / 2 - d(10), fs(11), false), x + w * (2 * k + 1) / 4 - lw / 2, top + fh + d(8), fs(11), false, MUTED);
+        }
+    }
+
+    /** The entity shader's blend: mix(hit, base, 1 - effect). */
+    private static int blend(int hit, int base, float effect) {
+        int r = Math.round(((base >> 16) & 0xFF) * (1 - effect) + ((hit >> 16) & 0xFF) * effect);
+        int g = Math.round(((base >> 8) & 0xFF) * (1 - effect) + ((hit >> 8) & 0xFF) * effect);
+        int b = Math.round((base & 0xFF) * (1 - effect) + (hit & 0xFF) * effect);
+        return (r << 16) | (g << 8) | b;
+    }
+
+    // ---- Hitbox editor ------------------------------------------------------------------------------
+
+    /** Preview (a figure in its box, turning slowly), then the palette and hex field. */
+    private void hitboxEditor(GuiCanvas c, dev.cobalmoon.core.modules.Hitbox hb) {
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(170);
+        if (!measuring) hitboxPreview(c, rx, cy, rw, bh, hb);
+        cy += bh + d(10);
+        section(c, Tr.of("cobalmoon.ring.colour_title"));
+        paletteRow(c, hb.colorSetting(), "hitbox.hex");
+    }
+
+    private void hitboxPreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.Hitbox hb) {
+        RoundRect.gradient(c, x, y, w, h, d(10), 0xE6142046, 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        boolean on = hb.isEnabled();
+        float cx = x + w / 2f, feet = y + h * 0.84f, bodyH = h * 0.68f;
+        float half = bodyH * 0.6f / 1.8f / 2f; // a player's box: 0.6 wide, 1.8 tall
+        // the figure
+        int fw = Math.round(half * 1.5f), top = Math.round(feet - bodyH);
+        RoundRect.fill(c, Math.round(cx - fw / 2f), top + Math.round(fw * 0.9f), fw, Math.round(bodyH - fw * 0.9f), Math.max(2, fw / 4), 0xCC2A3A66);
+        RoundRect.fill(c, Math.round(cx - fw * 0.32f), top, Math.round(fw * 0.64f), Math.round(fw * 0.64f), Math.max(2, fw / 5), 0xCC2A3A66);
+        // the box, seen from a little above and turning, its corners projected
+        double a = (System.nanoTime() / 1e9) * 0.6;
+        float cos = (float) Math.cos(a), sin = (float) Math.sin(a), squash = 0.35f;
+        float[][] base = {{-half, -half}, {half, -half}, {half, half}, {-half, half}};
+        float[][] lo = new float[4][], hi = new float[4][];
+        for (int i = 0; i < 4; i++) {
+            float bx = base[i][0] * cos - base[i][1] * sin, bz = base[i][0] * sin + base[i][1] * cos;
+            lo[i] = new float[]{cx + bx, feet + bz * squash};
+            hi[i] = new float[]{cx + bx, feet - bodyH + bz * squash};
+        }
+        int argb = hb.argb(0, System.nanoTime());
+        if (!on) argb = (argb & 0x00FFFFFF) | (((argb >>> 24) / 3) << 24);
+        float t = Math.max(1f, hb.thickness() * gs * 0.5f);
+        for (int i = 0; i < 4; i++) {
+            int j = (i + 1) % 4;
+            line(c, lo[i][0], lo[i][1], lo[j][0], lo[j][1], t, argb);
+            line(c, hi[i][0], hi[i][1], hi[j][0], hi[j][1], t, argb);
+            line(c, lo[i][0], lo[i][1], hi[i][0], hi[i][1], t, argb);
+        }
+        if (!on) {
+            String s = Tr.of("cobalmoon.menu.preview_off");
+            int sw = Math.min(w - d(20), c.uiWidth(s, fs(11), false));
+            c.uiText(Glass.ellipsize(c, s, w - d(20), fs(11), false), x + (w - sw) / 2, y + d(10), fs(11), false, FAINT);
+        }
+    }
+
     // ---- Target Ring editor ------------------------------------------------------------------------
 
     /** Something the pointer draws on: pressed, dragged (both in real pixels) and released. */
@@ -1590,21 +1906,7 @@ public final class ClientMenu {
         settingRow(c, tr.smoothSetting(), tr);
 
         section(c, Tr.of("cobalmoon.ring.colour_title"));
-        var color = tr.colorSetting();
-        int sw = d(26), g = d(6), perRow = Math.max(1, (rw + g) / (sw + g));
-        for (int i = 0; i < OVERLAY_PALETTE.length; i++) {
-            int x = rx + (i % perRow) * (sw + g), y = cy + (i / perRow) * (sw + g);
-            int col = OVERLAY_PALETTE[i];
-            boolean sel = (color.get() & 0xFFFFFF) == (col & 0xFFFFFF), hov = hover(x, y, sw, sw);
-            if (!measuring) {
-                if (sel) RoundRect.glow(c, x, y, sw, sw, d(7), col, 0.8f, 3);
-                RoundRect.fill(c, x, y, sw, sw, d(7), col);
-                RoundRect.ring(c, x, y, sw, sw, d(7), sel ? 0xFFFFFFFF : hov ? BORDER_STRONG : 0x40FFFFFF);
-            }
-            hit(x, y, sw, sw, () -> color.set(col));
-        }
-        cy += ((OVERLAY_PALETTE.length + perRow - 1) / perRow) * (sw + g) + d(6);
-        hexRow(c, Tr.of("cobalmoon.overlay.hex"), color, "ring.hex", color::get);
+        paletteRow(c, tr.colorSetting(), "ring.hex");
 
         section(c, Tr.of("cobalmoon.ring.presets"));
         List<String> names = tr.presetNames();
@@ -1988,7 +2290,9 @@ public final class ClientMenu {
     private java.util.function.Consumer<Float> numCommit;
 
     /** True while the world must stay sharp behind the menu (atmosphere page, ViewModel live preview). */
-    public boolean clearView() { return page == Page.ATMOSPHERE || vmLive || glintLive; }
+    public boolean clearView() {
+        return page == Page.ATMOSPHERE || vmLive || glintLive || selected instanceof dev.cobalmoon.core.modules.Saturation;
+    }
 
     public boolean viewModelLive() { return vmLive; }
 
@@ -2172,7 +2476,11 @@ public final class ClientMenu {
             }
         }
         float hardMin = smin < 0 ? -hard : Math.min(smin, ViewModel.Transform.SCALE_MIN), hardMax = hard;
-        java.util.function.Consumer<Float> safe = v -> vmEdit(vm, () -> set.accept(Math.max(hardMin, Math.min(hardMax, v))));
+        java.util.function.Consumer<Float> safe = v -> {
+            float clamped = Math.max(hardMin, Math.min(hardMax, v));
+            if (vm != null) vmEdit(vm, () -> set.accept(clamped));
+            else set.accept(clamped);
+        };
         hit(fx, fy, fw, fh, () -> {
             commitNumber();
             numKey = key;
@@ -2648,6 +2956,12 @@ public final class ClientMenu {
     public boolean typing() { return searchFocused || textFocus != null || numKey != null; }
 
     public boolean keyPressed(int key) {
+        if (bindingFreeLook) {
+            bindingFreeLook = false;
+            var fl = dev.cobalmoon.core.modules.FreeLook.module();
+            if (key != KEY_ESCAPE && fl != null) fl.rebind(key);
+            return true;
+        }
         if (numKey != null) {
             if (key == KEY_RETURN) commitNumber();
             else if (key == KEY_ESCAPE) { numKey = null; numCommit = null; }

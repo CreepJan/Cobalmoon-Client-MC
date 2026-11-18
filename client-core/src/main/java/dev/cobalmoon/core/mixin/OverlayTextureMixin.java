@@ -13,19 +13,19 @@ import org.spongepowered.asm.mixin.Shadow;
 
 /**
  * Lets the hit-colour module repaint the "hurt" half of the entity overlay texture (vanilla: translucent
- * red). The other half (white flash) is left as vanilla. Implements {@link HitColorModule.Target}.
+ * red), one shade of its colour per row so the flash can fade. The other half (white flash) is left as vanilla. Implements {@link HitColorModule.Target}.
  */
 @Mixin(value = OverlayTexture.class, priority = 1100)
 abstract class OverlayTextureMixin implements HitColorModule.Target {
     @Shadow @Final private DynamicTexture texture;
 
     @Override
-    public void cobalmoon$paintHurt(int argb) {
+    public void cobalmoon$paintHurt(int[] argbPerRow) {
         NativeImage pixels = texture.getPixels();
         if (pixels == null) return;
-        // Rows 0-7 hold the hurt colour (same layout as the vanilla constructor).
+        // Rows 0-7 hold the hurt colour (same layout as the vanilla constructor), one shade per row.
         for (int y = 0; y < 8; y++) {
-            for (int x = 0; x < 16; x++) pixels.setPixel(x, y, argb);
+            for (int x = 0; x < 16; x++) pixels.setPixel(x, y, argbPerRow[y]);
         }
         texture.upload();
     }

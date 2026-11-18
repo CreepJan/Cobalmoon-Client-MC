@@ -114,4 +114,40 @@ public final class Platform {
                     (p, vc) -> m.draw(p, vc, cam));
         });
     }
+
+    /** Hitbox: outlines with the level's other geometry (depth-tested, so walls hide them). */
+    public static void registerHitbox() {
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.Hitbox.get();
+            if (m == null) return;
+            var cam = ctx.levelState().cameraRenderState.pos;
+            boolean fp = firstPerson();
+            var type = m.translucent() ? net.minecraft.client.renderer.rendertype.RenderTypes.linesTranslucent()
+                    : net.minecraft.client.renderer.rendertype.RenderTypes.lines();
+            ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), type, (p, vc) -> m.draw(p, vc, cam, fp));
+        });
+    }
+
+    /** Damage Numbers: hands over this frame's camera (position, view rotation, projection) to place the numbers. */
+    public static void registerDamageNumbers() {
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.DamageNumbers.module();
+            if (m == null || !m.isEnabled()) return;
+            var cs = ctx.levelState().cameraRenderState;
+            if (cs.viewRotationMatrix != null && cs.projectionMatrix != null) {
+                dev.cobalmoon.core.modules.DamageNumbers.captureCamera(cs.pos, cs.viewRotationMatrix, cs.projectionMatrix);
+            }
+        });
+    }
+
+    /** The spawn egg of an entity type (its icon), or an empty stack if it has none. */
+    public static net.minecraft.world.item.ItemStack spawnEgg(net.minecraft.world.entity.EntityType<?> type) {
+        return net.minecraft.world.item.SpawnEggItem.byId(type).map(h -> new net.minecraft.world.item.ItemStack(h.value()))
+                .orElse(net.minecraft.world.item.ItemStack.EMPTY);
+    }
+
+    /** A keyboard key from the code a key event carries (SDL scancode on 26.x, GLFW key on 1.21.11). */
+    public static com.mojang.blaze3d.platform.InputConstants.Key keyboardKey(int code) {
+        return com.mojang.blaze3d.platform.InputConstants.Type.KEYBOARD.getOrCreate(code);
+    }
 }

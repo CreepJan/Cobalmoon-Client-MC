@@ -105,8 +105,16 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.BlockOverlay());
         modules.register(new dev.cobalmoon.core.modules.CustomGlint());
         modules.register(new dev.cobalmoon.core.modules.TargetRing());
+        modules.register(new dev.cobalmoon.core.modules.Hitbox());
+        modules.register(new dev.cobalmoon.core.modules.Saturation());
+        modules.register(new dev.cobalmoon.core.modules.DamageNumbers());
+        modules.register(new dev.cobalmoon.core.modules.TargetHud());
+        var freeLook = new dev.cobalmoon.core.modules.FreeLook();
+        modules.register(freeLook);
         Platform.registerBlockOverlay();
         Platform.registerTargetRing();
+        Platform.registerHitbox();
+        Platform.registerDamageNumbers();
         modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.TimeOfDay());
         modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.Weather());
         modules.register(new dev.cobalmoon.core.atmosphere.Atmosphere());
@@ -136,6 +144,8 @@ public final class CobalmoonClient implements ClientModInitializer {
 
         KeyMapping zoomKey = Platform.registerKey("key.cobalmoon.zoom", com.mojang.blaze3d.platform.InputConstants.KEY_C);
         zoom.bindKey(zoomKey);
+        KeyMapping freeLookKey = Platform.registerKey("key.cobalmoon.freelook", com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
+        freeLook.bindKey(freeLookKey);
         List<KeyMapping> slotKeys = new ArrayList<>();
         for (GameplayModules.HotbarBinds.Kind k : GameplayModules.HotbarBinds.Kind.values()) {
             slotKeys.add(Platform.registerKey(GameplayModules.HotbarBinds.keyName(k), com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
@@ -145,6 +155,9 @@ public final class CobalmoonClient implements ClientModInitializer {
         TitleBranding.register(api);
         Platform.registerHud(c -> {
             if (Platform.isEditorOpen()) return;
+            var dmg = dev.cobalmoon.core.modules.DamageNumbers.module();
+            if (dmg != null) dmg.drawHud(c); // under the HUD elements, so it never covers them
+            dev.cobalmoon.core.editor.FreeLookBadge.draw(c);
             for (HudElement e : modules.hudElements()) {
                 if (e.isVisible()) HudRenderer.render(e, c, false, t -> reportHudError(e, t));
             }
@@ -161,6 +174,11 @@ public final class CobalmoonClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             combat.tick(client);
             dev.cobalmoon.core.glint.GlintRender.tick();
+            dev.cobalmoon.core.combat.HealthWatch.nextTick();
+            var dmg = dev.cobalmoon.core.modules.DamageNumbers.module();
+            if (dmg != null) dmg.tick();
+            var thud = dev.cobalmoon.core.modules.TargetHud.module();
+            if (thud != null) thud.tick();
             bus.post(Events.ClientTick.INSTANCE);
             while (editorKey.consumeClick()) {
                 if (!Platform.isScreenOpen()) openEditor();
@@ -171,6 +189,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         List<KeyMapping> ownKeys = new ArrayList<>(slotKeys);
         ownKeys.add(editorKey);
         ownKeys.add(zoomKey);
+        ownKeys.add(freeLookKey);
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             repairSdlKeys(client, ownKeys);
             dev.cobalmoon.core.atmosphere.ColorGrade.init(); // before any post effect can load

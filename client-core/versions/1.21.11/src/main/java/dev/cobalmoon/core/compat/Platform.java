@@ -109,4 +109,30 @@ public final class Platform {
             m.draw(ctx.matrices().last(), ctx.consumers().getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads()), cam);
         });
     }
+
+    /** Hitbox: outlines drawn after the entities (depth-tested, so walls hide them). */
+    public static void registerHitbox() {
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.Hitbox.get();
+            if (m == null || ctx.consumers() == null) return;
+            var cam = ctx.worldState().cameraRenderState.pos;
+            var type = m.translucent() ? net.minecraft.client.renderer.rendertype.RenderTypes.linesTranslucent()
+                    : net.minecraft.client.renderer.rendertype.RenderTypes.lines();
+            m.draw(ctx.matrices().last(), ctx.consumers().getBuffer(type), cam, firstPerson());
+        });
+    }
+
+    /** Damage Numbers: on 1.21.11 the camera is captured by {@code DamageCameraMixin} (no render event carries it). */
+    public static void registerDamageNumbers() {}
+
+    /** The spawn egg of an entity type (its icon), or an empty stack if it has none. */
+    public static net.minecraft.world.item.ItemStack spawnEgg(net.minecraft.world.entity.EntityType<?> type) {
+        var egg = net.minecraft.world.item.SpawnEggItem.byId(type);
+        return egg == null ? net.minecraft.world.item.ItemStack.EMPTY : new net.minecraft.world.item.ItemStack(egg);
+    }
+
+    /** A keyboard key from the code a key event carries (SDL scancode on 26.x, GLFW key on 1.21.11). */
+    public static com.mojang.blaze3d.platform.InputConstants.Key keyboardKey(int code) {
+        return com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(code);
+    }
 }

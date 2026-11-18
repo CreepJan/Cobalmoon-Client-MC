@@ -349,7 +349,9 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             for (String id : List.of("armor", "potions", "combo", "reach", "crits", "ping", "coordinates", "cooldown", "cps", "keystrokes")) {
                 module(id).setEnabled(false);
             }
-            module("hit_color").setting("color").fromJson("#E01E64FF"); // strong blue, easy to see
+            module("hit_color").setting("color").fromJson("#FF0000FF"); // pure blue at 100 %: the villager must turn fully blue
+            module("hit_color").setting("opacity").fromJson(100);
+            module("hit_color").setting("duration").fromJson(1.5);
         });
         // Hit colour: hurt the villager and capture while its hurt overlay is visible.
         ctx.runOnClient(mc -> {
@@ -357,6 +359,16 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         });
         ctx.waitTicks(3);
         ctx.takeScreenshot("cobalmoon-hit-color");
+        ctx.getInput().pressKey(RIGHT_SHIFT);
+        ctx.waitFor(mc -> Platform.currentEditor() != null);
+        ctx.runOnClient(mc -> {
+            var menu = Platform.currentEditor().menu();
+            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.COMBAT);
+            menu.select(module("hit_color"));
+        });
+        ctx.waitTicks(8);
+        ctx.takeScreenshot("cobalmoon-menu-hit-color");
+        ctx.runOnClient(mc -> Platform.closeScreen());
         server.runCommand("kill @e[type=minecraft:villager]");
 
         // Fire overlay: vanilla height, then lowered.
@@ -739,6 +751,43 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         ctx.waitTicks(10);
         ctx.takeScreenshot("cobalmoon-menu-ring-editor");
         ctx.runOnClient(mc -> Platform.closeScreen());
+        // Hitbox: the villager's real box is outlined; with "players only" it is not.
+        ctx.runOnClient(mc -> {
+            module("target_ring").setEnabled(false);
+            module("hitbox").setEnabled(true);
+            module("hitbox").setting("thickness").fromJson(3.0);
+        });
+        ctx.waitTicks(5);
+        long boxesBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn());
+        ctx.waitTicks(5);
+        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn()) > boxesBefore, "the villager's hitbox is outlined");
+        ctx.takeScreenshot("cobalmoon-hitbox");
+        ctx.runOnClient(mc -> {
+            module("hitbox").setting("rainbow").fromJson(true);
+            module("hitbox").setting("opacity").fromJson(0.6);
+        });
+        ctx.waitTicks(5);
+        ctx.takeScreenshot("cobalmoon-hitbox-rainbow");
+        ctx.runOnClient(mc -> module("hitbox").setting("targets").fromJson("PLAYERS"));
+        ctx.waitTicks(3);
+        long playersOnly = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn());
+        ctx.waitTicks(5);
+        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn()) == playersOnly,
+                "players only: no box for the villager (nor yourself in first person)");
+        ctx.runOnClient(mc -> module("hitbox").setting("targets").fromJson("BOTH"));
+        ctx.getInput().pressKey(RIGHT_SHIFT);
+        ctx.waitFor(mc -> Platform.currentEditor() != null);
+        ctx.runOnClient(mc -> {
+            var menu = Platform.currentEditor().menu();
+            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+            menu.select(module("hitbox"));
+        });
+        ctx.waitTicks(8);
+        ctx.takeScreenshot("cobalmoon-menu-hitbox");
+        ctx.runOnClient(mc -> {
+            Platform.closeScreen();
+            module("target_ring").setEnabled(true);
+        });
         // a wall between: the crosshair hits the wall, so there is no target and no ring (and none through it)
         var wallPos = ctx.computeOnClient(mc -> mc.player.blockPosition().relative(mc.player.getDirection(), 1).above());
         server.runCommand("fill " + wallPos.getX() + " " + (wallPos.getY() - 1) + " " + wallPos.getZ() + " "
@@ -747,14 +796,155 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         long behindWall = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn());
         ctx.waitTicks(10);
         check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn()) == behindWall, "no ring for a mob behind a wall");
-        ctx.takeScreenshot("cobalmoon-ring-wall");
+        ctx.takeScreenshot("cobalmoon-ring-wall"); // the hitbox outline is on too: the wall hides it as well
         server.runCommand("fill " + wallPos.getX() + " " + (wallPos.getY() - 1) + " " + wallPos.getZ() + " "
                 + wallPos.getX() + " " + (wallPos.getY() + 1) + " " + wallPos.getZ() + " minecraft:air");
         ctx.runOnClient(mc -> {
             module("target_ring").setEnabled(false);
+            module("hitbox").setEnabled(false);
             mc.player.setXRot(0f);
         });
         server.runCommand("kill @e[type=minecraft:villager]");
+
+        // --- Damage Numbers: a pig loses exactly 3 health (the server's /damage) and gets it back with a heal.
+        server.runCommand("kill @e[type=minecraft:pig]");
+        ctx.runOnClient(mc -> {
+            mc.player.setXRot(10f);
+            module("damage_numbers").setEnabled(true);
+            module("damage_numbers").setting("show_heals").fromJson(true);
+            module("damage_numbers").setting("duration").fromJson(3.0);
+        });
+        server.runCommand("execute as @p at @s run summon minecraft:pig ^ ^ ^3 {NoAI:1b,Silent:1b,Health:10f}");
+        ctx.waitTicks(10);
+        long numbersBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.spawned());
+        server.runCommand("damage @e[type=minecraft:pig,limit=1] 3 minecraft:generic");
+        ctx.waitTicks(4);
+        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.spawned()) > numbersBefore, "a number appears for the damage");
+        String shown = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.lastShown());
+        check("3.0".equals(shown), "the number is the health the client saw go: " + shown);
+        ctx.waitTicks(6);
+        ctx.takeScreenshot("cobalmoon-damage-number");
+        server.runCommand("effect give @e[type=minecraft:pig,limit=1] minecraft:instant_health 1 0");
+        ctx.waitTicks(4);
+        String healed = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.lastShown());
+        check(healed.startsWith("+"), "a heal shows with a plus: " + healed);
+        ctx.waitTicks(4);
+        ctx.takeScreenshot("cobalmoon-heal-number");
+        // Target HUD: aiming at the pig shows its card (mobs included by default); "players only" hides it.
+        ctx.runOnClient(mc -> {
+            // look straight at the pig's body (it is short and at the edge of reach)
+            var pig = mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, mc.player.getBoundingBox().inflate(6),
+                    e -> net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals("pig")).stream().findFirst().orElse(null);
+            if (pig != null) mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, pig.getBoundingBox().getCenter());
+            module("target_hud").setEnabled(true);
+        });
+        ctx.waitTicks(8);
+        String thudAim = ctx.computeOnClient(mc -> mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult ehr
+                ? ehr.getEntity().getType().toString() : String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
+        check(ctx.computeOnClient(mc -> module("target_hud").hudElements().get(0).isVisible()), "Target HUD for the pig (aiming at " + thudAim + ")");
+        ctx.takeScreenshot("cobalmoon-target-hud-mob");
+        ctx.runOnClient(mc -> module("target_hud").setting("targets").fromJson("PLAYERS"));
+        ctx.waitTicks(10);
+        check(!ctx.computeOnClient(mc -> module("target_hud").hudElements().get(0).isVisible()), "players only: no card for the pig");
+        ctx.runOnClient(mc -> module("target_hud").setting("targets").fromJson("BOTH"));
+        ctx.getInput().pressKey(RIGHT_SHIFT);
+        ctx.waitFor(mc -> Platform.currentEditor() != null);
+        ctx.runOnClient(mc -> {
+            var menu = Platform.currentEditor().menu();
+            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.HUD);
+            menu.select(module("target_hud"));
+        });
+        ctx.waitTicks(8);
+        ctx.takeScreenshot("cobalmoon-menu-target-hud");
+        ctx.runOnClient(mc -> {
+            var menu = Platform.currentEditor().menu();
+            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+            menu.select(module("damage_numbers"));
+            module("target_hud").setEnabled(false);
+        });
+        ctx.waitTicks(8);
+        ctx.takeScreenshot("cobalmoon-menu-damage-numbers");
+        ctx.runOnClient(mc -> {
+            Platform.closeScreen();
+            module("damage_numbers").setEnabled(false);
+            mc.player.setXRot(0f);
+        });
+        server.runCommand("kill @e[type=minecraft:pig]");
+
+        // --- Saturation: 0 % turns the world grey, 200 % makes it more vivid; the HUD keeps its colours.
+        ctx.runOnClient(mc -> mc.player.setXRot(0f));
+        ctx.waitTicks(5);
+        ctx.takeScreenshot("cobalmoon-saturation-100");
+        ctx.runOnClient(mc -> {
+            module("saturation").setEnabled(true);
+            ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(0);
+        });
+        ctx.waitTicks(5);
+        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.ColorGrade.active()), "the colour pass runs for the saturation");
+        ctx.takeScreenshot("cobalmoon-saturation-0");
+        ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(200));
+        ctx.waitTicks(5);
+        ctx.takeScreenshot("cobalmoon-saturation-200");
+        ctx.getInput().pressKey(RIGHT_SHIFT);
+        ctx.waitFor(mc -> Platform.currentEditor() != null);
+        ctx.runOnClient(mc -> {
+            ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(40);
+            var menu = Platform.currentEditor().menu();
+            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+            menu.select(module("saturation"));
+        });
+        ctx.waitTicks(8);
+        ctx.takeScreenshot("cobalmoon-menu-saturation");
+        ctx.runOnClient(mc -> {
+            Platform.closeScreen();
+            ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(100);
+            module("saturation").setEnabled(false);
+        });
+        ctx.waitTicks(3);
+        check(!ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.ColorGrade.active()), "off again: no colour pass");
+
+        // --- FreeLook: hold Left Alt, the camera turns, the player does not; release glides back; toggle; screens end it.
+        ctx.runOnClient(mc -> {
+            mc.player.setYRot(0f);
+            mc.player.setXRot(0f);
+            module("freelook").setEnabled(true);
+        });
+        ctx.waitTicks(2);
+        ctx.getInput().holdKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
+        ctx.waitTicks(3);
+        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.FreeLook.capturing()), "holding Left Alt frees the camera");
+        ctx.runOnClient(mc -> dev.cobalmoon.core.modules.FreeLook.turn(900, -150)); // as if the mouse moved
+        ctx.waitTicks(3);
+        float[] yaws = ctx.computeOnClient(mc -> new float[]{mc.player.getYRot(), mc.player.getXRot(),
+                dev.cobalmoon.core.modules.FreeLook.cameraYaw(mc.player.getYRot()), dev.cobalmoon.core.modules.FreeLook.cameraPitch(mc.player.getXRot())});
+        check(yaws[0] == 0f && yaws[1] == 0f, "the player did not turn: " + yaws[0] + ", " + yaws[1]);
+        check(Math.abs(yaws[2] - 135f) < 0.01f && Math.abs(yaws[3] + 22.5f) < 0.01f, "the camera did: " + yaws[2] + ", " + yaws[3]);
+        check(ctx.computeOnClient(mc -> !mc.options.getCameraType().isFirstPerson()), "third person while free");
+        ctx.takeScreenshot("cobalmoon-freelook");
+        ctx.getInput().releaseKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
+        ctx.waitTicks(15); // the glide back takes 0.25 s
+        check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.FreeLook.overridesCamera() && mc.options.getCameraType().isFirstPerson()),
+                "released: back to the player's view and first person");
+        ctx.runOnClient(mc -> module("freelook").setting("mode").fromJson("TOGGLE"));
+        ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
+        ctx.waitTicks(3);
+        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.FreeLook.capturing()), "toggle: one press frees the camera");
+        ctx.getInput().pressKey(RIGHT_SHIFT); // a screen opens: it must end at once
+        ctx.waitFor(mc -> Platform.currentEditor() != null);
+        ctx.waitTicks(2);
+        check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.FreeLook.overridesCamera()), "opening a screen ends FreeLook");
+        ctx.runOnClient(mc -> {
+            var menu = Platform.currentEditor().menu();
+            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MOVEMENT);
+            menu.select(module("freelook"));
+        });
+        ctx.waitTicks(8);
+        ctx.takeScreenshot("cobalmoon-menu-freelook");
+        ctx.runOnClient(mc -> {
+            Platform.closeScreen();
+            module("freelook").setting("mode").fromJson("HOLD");
+            module("freelook").setEnabled(false);
+        });
 
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
