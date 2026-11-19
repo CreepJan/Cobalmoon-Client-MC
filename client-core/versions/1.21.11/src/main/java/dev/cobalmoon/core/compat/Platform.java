@@ -170,4 +170,14 @@ public final class Platform {
     public static void openFolder(java.nio.file.Path dir) {
         net.minecraft.util.Util.getPlatform().openPath(dir);
     }
+
+    /** Chat Macros: adds a sent line to the chat box history (arrow up), as the chat box does. */
+    public static void addRecentChat(String text) {
+        Minecraft.getInstance().gui.getChat().addRecentChat(text);
+    }
+
+    /** A short local message above the hotbar (never sent anywhere). */
+    public static void overlayMessage(net.minecraft.network.chat.Component message) {
+        Minecraft.getInstance().gui.setOverlayMessage(message, false);
+    }
 }

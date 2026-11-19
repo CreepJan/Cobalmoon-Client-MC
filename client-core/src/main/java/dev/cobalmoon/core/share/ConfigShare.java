@@ -65,7 +65,8 @@ public final class ConfigShare {
     }
 
     public static String encode(Map<String, Object> data) {
-        return pack(PREFIX, data);
+        // Login and password macros never leave this computer (local saved configs keep them).
+        return pack(PREFIX, dev.cobalmoon.core.modules.ChatMacros.stripPrivate(data));
     }
 
     /** Theme codes: {@code CBT1:} + the same packing. */

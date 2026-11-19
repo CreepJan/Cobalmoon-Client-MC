@@ -21,6 +21,7 @@ import dev.cobalmoon.core.atmosphere.AtmosphereState;
 import dev.cobalmoon.core.atmosphere.SkyConfig;
 import dev.cobalmoon.core.atmosphere.SkyPreset;
 import dev.cobalmoon.core.atmosphere.SkyTextures;
+import dev.cobalmoon.core.modules.ChatMacros;
 import dev.cobalmoon.core.modules.SwingAnimations;
 import dev.cobalmoon.core.modules.ViewModel;
 import net.minecraft.world.InteractionHand;
@@ -1392,6 +1393,7 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.TargetRing tr) ringEditor(c, tr);
         if (m instanceof dev.cobalmoon.core.modules.HitColorModule hc) hitColorEditor(c, hc);
         if (m instanceof dev.cobalmoon.core.modules.FreeLook fl) freeLookEditor(c, fl);
+        if (m instanceof ChatMacros cm) chatMacrosEditor(c, cm);
         if (m instanceof dev.cobalmoon.core.modules.ItemPhysics ip) itemPhysicsEditor(c, ip);
         if (m instanceof dev.cobalmoon.core.modules.MotionBlur mb) motionBlurEditor(c, mb);
         if (m instanceof dev.cobalmoon.core.modules.ScoreboardModule sb) scoreboardEditor(c, sb);
@@ -2387,6 +2389,228 @@ public final class ClientMenu {
             }
             cy += nh + d(10);
         }
+    }
+
+    // ---- Chat Macros editor ------------------------------------------------------------------------
+
+    private static final int ERROR = 0xFFFF8A94;
+    /** The macro being edited, the one waiting for a key and the one whose delete needs a second click (ids). */
+    private String macroSel, bindingMacro, deleteArmed;
+    private boolean swallowChar;
+    private final StringSetting macroName = new StringSetting("macro_name", "cobalmoon.macros.name", "", ChatMacros.MAX_NAME);
+    private final StringSetting macroText = new StringSetting("macro_text", "cobalmoon.macros.text", "", ChatMacros.MAX_TEXT);
+
+    /** Opens a macro in the editor (also for tests). */
+    public void editMacro(String id) {
+        ChatMacros cm = ChatMacros.module();
+        ChatMacros.Macro m = cm == null ? null : cm.find(id);
+        macroSel = m == null ? null : m.id();
+        bindingMacro = null;
+        deleteArmed = null;
+        textFocus = null;
+        if (m != null) {
+            macroName.set(m.name());
+            macroText.set(m.text());
+        }
+    }
+
+    /** A rounded note in a colour (warnings, errors), wrapped to the panel width. */
+    private void noteBox(GuiCanvas c, String s, int color) {
+        List<String> lines = Glass.wrap(c, s, rw - d(24), fs(12), false, 8);
+        int nh = d(12) * 2 + lines.size() * (fs(12) + d(4)) - d(4);
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, nh, d(10), withAlpha(color, 0x24));
+            RoundRect.ring(c, rx, cy, rw, nh, d(10), withAlpha(color, 0x66));
+        }
+        int ly = cy + d(12);
+        for (String l : lines) {
+            text(c, l, rx + d(12), ly, fs(12), false, color);
+            ly += fs(12) + d(4);
+        }
+        cy += nh + d(10);
+    }
+
+    /** The list (select, switch on/off), the selected macro's fields, key, mode and actions, then the local history. */
+    private void chatMacrosEditor(GuiCanvas c, ChatMacros cm) {
+        List<ChatMacros.Macro> list = cm.macros();
+        ChatMacros.Macro sel = macroSel == null ? null : cm.find(macroSel);
+        if (sel == null) macroSel = null;
+        boolean anySend = list.stream().anyMatch(m -> m.mode() == ChatMacros.Mode.SEND);
+        if (anySend && (sel == null || sel.mode() != ChatMacros.Mode.SEND)) noteBox(c, Tr.of("cobalmoon.macros.send_warning"), WARN);
+
+        section(c, Tr.of("cobalmoon.macros.list_title", list.size(), ChatMacros.MAX_MACROS));
+        if (list.isEmpty()) infoRow(c, Tr.of("cobalmoon.macros.empty"), MUTED);
+        for (ChatMacros.Macro m : list) macroRow(c, cm, m, m.id().equals(macroSel));
+        if (list.size() < ChatMacros.MAX_MACROS) {
+            buttonRow(c, Tr.of("cobalmoon.macros.new"), true, () -> {
+                ChatMacros.Macro n = cm.create(Tr.of("cobalmoon.macros.default_name"));
+                if (n != null) editMacro(n.id());
+            });
+        } else {
+            infoRow(c, Tr.of("cobalmoon.macros.full", ChatMacros.MAX_MACROS), WARN);
+        }
+
+        if (sel != null) macroDetails(c, cm, sel);
+
+        section(c, Tr.of("cobalmoon.macros.history_title"));
+        if (!cm.historySetting().get()) {
+            infoRow(c, Tr.of("cobalmoon.macros.history_off", ChatMacros.MAX_HISTORY), FAINT);
+        } else if (cm.history().isEmpty()) {
+            infoRow(c, Tr.of("cobalmoon.macros.history_empty"), FAINT);
+        } else {
+            int shown = 0;
+            for (ChatMacros.HistoryEntry e : cm.history()) {
+                if (shown++ >= 8) break;
+                String time = java.time.Instant.ofEpochMilli(e.time()).atZone(java.time.ZoneId.systemDefault())
+                        .toLocalTime().withNano(0).toString();
+                String how = Tr.of(e.mode() == ChatMacros.Mode.SEND ? "cobalmoon.macros.history_sent" : "cobalmoon.macros.history_filled");
+                text(c, Glass.ellipsize(c, time + "  ·  " + e.name() + "  ·  " + how, rw, fs(12), false), rx, cy, fs(12), false, TEXT);
+                cy += fs(12) + d(4);
+                text(c, Glass.ellipsize(c, e.text(), rw - d(10), fs(11), false), rx + d(10), cy, fs(11), false, FAINT);
+                cy += fs(11) + d(10);
+            }
+            buttonRow(c, Tr.of("cobalmoon.macros.history_clear"), false, cm::clearHistory);
+        }
+    }
+
+    private void macroRow(GuiCanvas c, ChatMacros cm, ChatMacros.Macro m, boolean selectedRow) {
+        int h = d(54), pad = d(12);
+        boolean hov = hover(rx, cy, rw, h);
+        List<ChatMacros.Problem> problems = ChatMacros.problems(m);
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, h, d(10), selectedRow ? 0x332D55E0 : hov ? CARD_HOVER : CARD);
+            RoundRect.ring(c, rx, cy, rw, h, d(10), selectedRow ? withAlpha(COBALT_SOFT, 0xCC) : hov ? BORDER_STRONG : BORDER);
+        }
+        // on/off switch
+        int tw = d(34), th = d(20), tx = rx + pad, ty = cy + (h - th) / 2;
+        if (!measuring) Glass.toggle(c, tx, ty, tw, th, anim("macro." + m.id(), m.enabled()), hover(tx, ty, tw, th), true);
+        // key badge, mode under it
+        String key = ChatMacros.keyLabel(m.key());
+        int kw = Math.min(rw / 3, Math.max(d(34), c.uiWidth(key, fs(12), true) + d(18))), kh = d(24);
+        int kx = rx + rw - pad - kw, ky = cy + d(7);
+        if (!measuring) {
+            RoundRect.fill(c, kx, ky, kw, kh, d(7), FIELD);
+            RoundRect.ring(c, kx, ky, kw, kh, d(7), m.key().isEmpty() ? withAlpha(ERROR, 0x80) : BORDER_STRONG);
+        }
+        String kt = Glass.ellipsize(c, key, kw - d(10), fs(12), true);
+        text(c, kt, kx + (kw - c.uiWidth(kt, fs(12), true)) / 2, ky + (kh - fs(12)) / 2, fs(12), true, m.key().isEmpty() ? ERROR : SKY);
+        boolean send = m.mode() == ChatMacros.Mode.SEND;
+        String mode = Tr.of(send ? "cobalmoon.macros.mode.send_short" : "cobalmoon.macros.mode.fill_short");
+        int mw = c.uiWidth(mode, fs(10), false);
+        text(c, mode, kx + kw - mw, ky + kh + d(4), fs(10), false, send ? WARN : FAINT);
+        // name, then the text (or what is missing)
+        int lx = tx + tw + d(12), lw = Math.max(d(20), Math.min(kx, kx + kw - mw) - d(10) - lx);
+        text(c, Glass.ellipsize(c, ChatMacros.displayName(m), lw, fs(13), true), lx, cy + d(10), fs(13), true, m.enabled() ? TEXT : FAINT);
+        String sub = problems.isEmpty() ? ChatMacros.normalize(m.text()) : Tr.of(ChatMacros.problemKey(problems.get(0)));
+        text(c, Glass.ellipsize(c, sub, lw, fs(11), false), lx, cy + d(31), fs(11), false, problems.isEmpty() ? MUTED : ERROR);
+        String id = m.id();
+        hit(rx, cy, rw, h, () -> {
+            if (id.equals(macroSel)) macroSel = null;
+            else editMacro(id);
+        });
+        hit(tx - d(4), ty - d(6), tw + d(8), th + d(12), () -> {
+            ChatMacros.Macro cur = cm.find(id);
+            if (cur != null) {
+                cm.update(cur.withEnabled(!cur.enabled()));
+                soundPositive = !cur.enabled();
+            }
+        });
+        cy += h + d(8);
+    }
+
+    private void macroDetails(GuiCanvas c, ChatMacros cm, ChatMacros.Macro sel) {
+        String id = sel.id();
+        // the fields follow the macro unless they are being typed in
+        if (textFocus != macroName) macroName.set(sel.name());
+        if (textFocus != macroText) macroText.set(sel.text());
+        section(c, Tr.of("cobalmoon.macros.edit_title"));
+        textRow(c, Tr.of("cobalmoon.macros.name"), macroName, () -> {
+            ChatMacros.Macro cur = cm.find(id);
+            if (cur != null) cm.update(cur.withName(macroName.get()));
+        });
+        textRow(c, Tr.of("cobalmoon.macros.text"), macroText, () -> {
+            ChatMacros.Macro cur = cm.find(id);
+            if (cur != null) cm.update(cur.withText(macroText.get()));
+        });
+        String norm = ChatMacros.normalize(sel.text());
+        String kind = norm.isEmpty() ? "" : Tr.of(ChatMacros.isCommand(sel) ? "cobalmoon.macros.kind_command" : "cobalmoon.macros.kind_chat");
+        infoRow(c, (kind.isEmpty() ? "" : kind + "  ·  ") + sel.text().length() + "/" + ChatMacros.MAX_TEXT, FAINT);
+        for (ChatMacros.Problem p : ChatMacros.problems(sel)) {
+            if (p != ChatMacros.Problem.NO_KEY) noteBox(c, Tr.of(ChatMacros.problemKey(p) + ".help"), ERROR);
+        }
+        if (ChatMacros.isPrivate(sel.text())) infoRow(c, Tr.of("cobalmoon.macros.private"), MUTED);
+
+        // key
+        section(c, Tr.of("cobalmoon.macros.key_title"));
+        boolean binding = id.equals(bindingMacro);
+        String keyName = binding ? Tr.of("cobalmoon.freelook.press_key")
+                : sel.key().isEmpty() ? Tr.of("cobalmoon.macros.no_key") : ChatMacros.keyLabel(sel.key());
+        int h = d(34), bw = Math.min(d(190), rw * 3 / 5);
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.macros.key"), rw - bw - d(10), fs(13), false), rx, cy + (h - fs(13)) / 2, fs(13), false, TEXT);
+        int bx = rx + rw - bw;
+        if (!measuring) Glass.button(c, bx, cy, bw, h, Glass.ellipsize(c, keyName, bw - d(12), fs(12), true), binding, hover(bx, cy, bw, h), true, fs(12));
+        hit(bx, cy, bw, h, () -> {
+            commitNumber();
+            bindingMacro = binding ? null : id;
+        });
+        cy += h + d(8);
+        if (sel.key().isEmpty()) {
+            noteBox(c, Tr.of("cobalmoon.macros.problem.no_key.help"), ERROR);
+        } else {
+            buttonRow(c, Tr.of("cobalmoon.macros.key_clear"), false, () -> {
+                ChatMacros.Macro cur = cm.find(id);
+                if (cur != null) cm.update(cur.withKey(""));
+                bindingMacro = null;
+            });
+            String kl = ChatMacros.keyLabel(sel.key());
+            ChatMacros.KeyConflicts game = ChatMacros.gameConflicts(sel.key());
+            if (game.chatKey()) {
+                noteBox(c, Tr.of("cobalmoon.macros.conflict_chat", kl), ERROR);
+            } else if (!game.names().isEmpty()) {
+                noteBox(c, Tr.of("cobalmoon.macros.conflict_game", kl, String.join(", ", game.names())), WARN);
+            }
+            List<ChatMacros.Macro> shared = ChatMacros.sharingKey(cm.macros(), sel);
+            if (!shared.isEmpty()) {
+                List<String> names = new ArrayList<>();
+                for (ChatMacros.Macro o : shared) names.add(ChatMacros.displayName(o));
+                boolean wins = sel.enabled() && ChatMacros.forKey(cm.macros(), sel.key()) == sel;
+                noteBox(c, Tr.of(wins ? "cobalmoon.macros.conflict_macro_wins" : "cobalmoon.macros.conflict_macro_loses", kl, String.join(", ", names)), WARN);
+            }
+        }
+
+        // mode
+        section(c, Tr.of("cobalmoon.macros.mode_title"));
+        boolean send = sel.mode() == ChatMacros.Mode.SEND;
+        buttonPair(c, Tr.of("cobalmoon.macros.mode.fill"), !send, () -> {
+            ChatMacros.Macro cur = cm.find(id);
+            if (cur != null) cm.update(cur.withMode(ChatMacros.Mode.FILL));
+        }, Tr.of("cobalmoon.macros.mode.send"), send, () -> {
+            ChatMacros.Macro cur = cm.find(id);
+            if (cur != null) cm.update(cur.withMode(ChatMacros.Mode.SEND));
+        });
+        infoRow(c, Tr.of(send ? "cobalmoon.macros.mode.send.desc" : "cobalmoon.macros.mode.fill.desc"), MUTED);
+        if (send) noteBox(c, Tr.of("cobalmoon.macros.send_warning"), WARN);
+        toggleRow(c, Tr.of("cobalmoon.macros.enabled"), sel.enabled(), () -> {
+            ChatMacros.Macro cur = cm.find(id);
+            if (cur != null) cm.update(cur.withEnabled(!cur.enabled()));
+        }, "macro." + id);
+
+        // order, copy, delete
+        section(c, Tr.of("cobalmoon.macros.actions_title"));
+        buttonPair(c, Tr.of("cobalmoon.macros.up"), false, () -> cm.move(id, -1), Tr.of("cobalmoon.macros.down"), false, () -> cm.move(id, 1));
+        boolean armed = id.equals(deleteArmed);
+        buttonPair(c, Tr.of("cobalmoon.macros.duplicate"), false, () -> {
+            ChatMacros.Macro copy = cm.duplicate(id, Tr.of("cobalmoon.macros.copy_suffix"));
+            if (copy != null) editMacro(copy.id());
+        }, Tr.of(armed ? "cobalmoon.macros.delete_confirm" : "cobalmoon.macros.delete"), armed, () -> {
+            if (id.equals(deleteArmed)) {
+                cm.delete(id);
+                macroSel = null;
+                deleteArmed = null;
+            } else {
+                deleteArmed = id;
+            }
+        });
     }
 
     // ---- Hit Colour editor --------------------------------------------------------------------------
@@ -3592,10 +3816,20 @@ public final class ClientMenu {
         return false;
     }
 
-    /** True while a text input (search or a text setting) has the keyboard. */
-    public boolean typing() { return searchFocused || textFocus != null || numKey != null; }
+    /** True while a text input (search or a text setting) has the keyboard, or a key is being assigned. */
+    public boolean typing() { return searchFocused || textFocus != null || numKey != null || bindingMacro != null; }
 
     public boolean keyPressed(int key) {
+        swallowChar = false;
+        if (bindingMacro != null) {
+            String id = bindingMacro;
+            bindingMacro = null;
+            swallowChar = true; // the character of this key press must not land in the search field
+            ChatMacros cm = ChatMacros.module();
+            ChatMacros.Macro mm = cm == null ? null : cm.find(id);
+            if (key != KEY_ESCAPE && mm != null) cm.update(mm.withKey(dev.cobalmoon.core.compat.Platform.keyboardKey(key).getName()));
+            return true;
+        }
         if (bindingFreeLook) {
             bindingFreeLook = false;
             var fl = dev.cobalmoon.core.modules.FreeLook.module();
@@ -3658,6 +3892,10 @@ public final class ClientMenu {
     }
 
     public boolean charTyped(String s) {
+        if (swallowChar) {
+            swallowChar = false;
+            return true;
+        }
         if (s.isEmpty() || s.chars().anyMatch(ch -> ch < 32 || ch == 127)) return false;
         if (numKey != null) {
             for (char ch : s.toCharArray()) {

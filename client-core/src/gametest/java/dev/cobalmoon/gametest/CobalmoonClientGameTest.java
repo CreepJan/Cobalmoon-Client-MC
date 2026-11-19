@@ -1215,6 +1215,104 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         });
         server.runCommand("scoreboard objectives remove cblarp");
 
+        // --- Chat Macros: one press = one activation, fill opens the chat, send uses the normal chat, never in screens.
+        {
+            int keyG = com.mojang.blaze3d.platform.InputConstants.KEY_G, keyJ = com.mojang.blaze3d.platform.InputConstants.KEY_J;
+            List<String> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+            ctx.runOnClient(mc -> {
+                Cobalmoon.api().events().subscribe(dev.cobalmoon.api.event.Events.ChatMessage.class, e -> heard.add(e.text()));
+                var cm = (dev.cobalmoon.core.modules.ChatMacros) module("chat_macros");
+                cm.setEnabled(true);
+                cm.setting("history").fromJson(true);
+                cm.setting("cooldown").fromJson(3.0);
+                var fill = cm.create("Macro").withName("GG").withText("gg wp").withKey(Platform.keyboardKey(keyG).getName());
+                cm.update(fill);
+                var send = cm.create("Macro").withName("Hola").withText("cobalmoon macro test").withKey(Platform.keyboardKey(keyJ).getName())
+                        .withMode(dev.cobalmoon.core.modules.ChatMacros.Mode.SEND);
+                cm.update(send);
+                cm.update(cm.create("Macro").withName("Login").withText("/login secreto"));
+            });
+            // Fill chat: the chat opens with the text, nothing is sent.
+            ctx.getInput().pressKey(keyG);
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> Platform.screen() instanceof net.minecraft.client.gui.screens.ChatScreen), "fill mode opens the chat");
+            ctx.takeScreenshot("cobalmoon-macro-fill");
+            check(heard.stream().noneMatch(t -> t.contains("gg wp")), "fill mode sends nothing by itself");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+            ctx.waitTicks(70); // past the cooldown
+            // Send on press, held for a second: exactly one message.
+            ctx.getInput().holdKey(keyJ);
+            ctx.waitTicks(20);
+            ctx.getInput().releaseKey(keyJ);
+            ctx.waitTicks(10);
+            check(heard.stream().filter(t -> t.contains("cobalmoon macro test")).count() == 1, "holding the key sends once: " + heard);
+            // Again at once: blocked by the minimum time.
+            ctx.getInput().pressKey(keyJ);
+            ctx.waitTicks(10);
+            check(heard.stream().filter(t -> t.contains("cobalmoon macro test")).count() == 1, "the minimum time blocks a second send");
+            // With a screen open nothing happens.
+            ctx.waitTicks(70);
+            ctx.runOnClient(mc -> Platform.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player)));
+            ctx.waitTicks(2);
+            ctx.getInput().pressKey(keyJ);
+            ctx.waitTicks(10);
+            check(heard.stream().filter(t -> t.contains("cobalmoon macro test")).count() == 1, "no macro while a screen is open");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.ChatMacros) module("chat_macros")).history().size()) == 2, "history has the two activations");
+            check(ctx.computeOnClient(mc -> {
+                String code = dev.cobalmoon.core.share.ConfigShare.encode(dev.cobalmoon.core.share.ConfigShare.collect(java.util.List.of(module("chat_macros")), dev.cobalmoon.core.share.ConfigShare.Scope.ALL, java.util.Set.of()));
+                String json = new com.google.gson.Gson().toJson(dev.cobalmoon.core.share.ConfigShare.decode(code));
+                return json.contains("gg wp") && !json.contains("secreto");
+            }), "share codes keep macros but never the login one");
+            // HUD list and the editor panel.
+            ctx.runOnClient(mc -> module("chat_macros").setting("show_list").fromJson(true));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-macro-list");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("chat_macros"));
+                menu.editMacro(((dev.cobalmoon.core.modules.ChatMacros) module("chat_macros")).macros().get(1).id());
+            });
+            ctx.waitTicks(4);
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.86, mc.getWindow().getGuiScaledHeight() * 0.5, -3));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-chat-macros");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.86, mc.getWindow().getGuiScaledHeight() * 0.5, -3));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-chat-macros-2");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.86, mc.getWindow().getGuiScaledHeight() * 0.5, -3));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-chat-macros-3");
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                var cm = (dev.cobalmoon.core.modules.ChatMacros) module("chat_macros");
+                var g = cm.macros().get(0);
+                cm.update(g.withKey(Platform.keyboardKey(com.mojang.blaze3d.platform.InputConstants.KEY_Q).getName()).withText(""));
+                menu.editMacro(g.id());
+                menu.mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.86, mc.getWindow().getGuiScaledHeight() * 0.5, 30);
+                menu.mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.86, mc.getWindow().getGuiScaledHeight() * 0.5, -4);
+            });
+            ctx.waitTicks(12);
+            ctx.takeScreenshot("cobalmoon-menu-chat-macros-conflict");
+            check(ctx.computeOnClient(mc -> {
+                String q = Platform.keyboardKey(com.mojang.blaze3d.platform.InputConstants.KEY_Q).getName();
+                String t = Platform.keyboardKey(com.mojang.blaze3d.platform.InputConstants.KEY_T).getName();
+                return !dev.cobalmoon.core.modules.ChatMacros.gameConflicts(q).names().isEmpty()
+                        && dev.cobalmoon.core.modules.ChatMacros.gameConflicts(t).chatKey();
+            }), "conflicts with Minecraft keys are found (Q drops, T opens the chat)");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var cm = (dev.cobalmoon.core.modules.ChatMacros) module("chat_macros");
+                cm.setting("macros").reset();
+                cm.setting("history").fromJson(false);
+                cm.setting("show_list").fromJson(false);
+                cm.setEnabled(false);
+            });
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
         int savedAccent = ctx.computeOnClient(mc -> {
