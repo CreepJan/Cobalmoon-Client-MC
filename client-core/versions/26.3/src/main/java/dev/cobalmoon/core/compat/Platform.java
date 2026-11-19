@@ -207,4 +207,12 @@ public final class Platform {
     public static void overlayMessage(net.minecraft.network.chat.Component message) {
         Minecraft.getInstance().gui.hud.setOverlayMessage(message, false);
     }
+
+    /** Mouse Tweaks: one ordinary inventory click (pick up / place with a button, or a shift-click), as the screen sends it. */
+    public static void containerClick(int containerId, int slotId, int button, boolean quickMove) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.gameMode == null || mc.player == null) return;
+        mc.gameMode.handleContainerInput(containerId, slotId, button,
+                quickMove ? net.minecraft.world.inventory.ContainerInput.QUICK_MOVE : net.minecraft.world.inventory.ContainerInput.PICKUP, mc.player);
+    }
 }

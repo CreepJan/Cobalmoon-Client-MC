@@ -147,6 +147,9 @@ public final class CobalmoonClient implements ClientModInitializer {
         GameplayModules.HotbarBinds hotbar = modules.register(new GameplayModules.HotbarBinds());
         modules.register(new GameplayModules.AutoMessages());
         modules.register(new dev.cobalmoon.core.modules.ChatMacros(store.root()));
+        modules.register(new dev.cobalmoon.core.modules.FireworkFixed());
+        modules.register(new dev.cobalmoon.core.modules.MouseTweaks());
+        modules.register(new dev.cobalmoon.core.modules.VisualRatio());
         // Training & analysis
         modules.register(new dev.cobalmoon.core.modules.FightAnalysisModule(store.root()));
         modules.register(new dev.cobalmoon.core.modules.TrainingModule());

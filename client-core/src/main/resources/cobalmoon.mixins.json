@@ -45,7 +45,11 @@
     "PerformanceEntityMixin",
     "PerformanceBlockEntityMixin",
     "PerformanceParticleMixin",
-    "ChatMacroKeyMixin"
+    "ChatMacroKeyMixin",
+    "FireworkFixedMixin",
+    "MouseTweaksMixin",
+    "VisualRatioMixin",
+    "VisualRatioExtraMixin"
   ],
   "injectors": {
     "defaultRequire": 1

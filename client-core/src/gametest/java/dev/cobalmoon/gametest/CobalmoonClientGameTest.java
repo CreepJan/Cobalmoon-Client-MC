@@ -1313,6 +1313,246 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             });
         }
 
+        // --- Firework Fixed: gliding with a rocket in front of a block, with and without the module.
+        {
+            server.runCommand("gamemode survival @a");
+            server.runCommand("effect give @a minecraft:resistance 60 4 true");
+            server.runCommand("effect give @a minecraft:slow_falling 60 0 true");
+            server.runCommand("item replace entity @a armor.chest with minecraft:elytra");
+            server.runCommand("item replace entity @a weapon.offhand with minecraft:air");
+            // one attempt: up in the air, a block 3 blocks ahead at eye height, glide, right click; returns {rockets used, chest screen open}
+            int[] base = ctx.computeOnClient(mc -> new int[]{mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ()});
+            String high = base[0] + " " + (base[1] + 40) + " " + base[2];
+            java.util.function.Function<String, boolean[]> attempt = block -> {
+                server.runCommand("item replace entity @a armor.chest with minecraft:elytra");
+                server.runCommand("item replace entity @a weapon.mainhand with minecraft:firework_rocket 16");
+                server.runCommand("tp @p " + high + " 0 0");
+                ctx.waitTicks(4);
+                ctx.getInput().holdKey(o -> o.keyJump);
+                ctx.waitTicks(2);
+                ctx.getInput().releaseKey(o -> o.keyJump);
+                ctx.waitTicks(3);
+                check(ctx.computeOnClient(mc -> mc.player.isFallFlying()), "the player glides with the elytra");
+                String at = ctx.computeOnClient(mc -> {
+                    var eye = mc.player.getEyePosition().add(mc.player.getLookAngle().scale(3.2));
+                    return (int) Math.floor(eye.x) + " " + (int) Math.floor(eye.y) + " " + (int) Math.floor(eye.z);
+                });
+                server.runCommand("setblock " + at + " " + block);
+                ctx.waitFor(mc -> mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult b
+                        && b.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && !mc.level.getBlockState(b.getBlockPos()).isAir(), 20);
+                int rocketsBefore = ctx.computeOnClient(mc -> mc.player.getMainHandItem().getCount());
+                String aim = ctx.computeOnClient(mc -> mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult b
+                        ? mc.level.getBlockState(b.getBlockPos()).toString() : String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
+                System.out.println("[firework test] " + block + " aim=" + aim);
+                ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
+                ctx.waitTicks(6);
+                boolean used = ctx.computeOnClient(mc -> mc.player.getMainHandItem().getCount()) < rocketsBefore;
+                boolean chest = ctx.computeOnClient(mc -> Platform.screen() instanceof net.minecraft.client.gui.screens.inventory.ContainerScreen);
+                System.out.println("[firework test] " + block + " used=" + used + " screen=" + ctx.computeOnClient(mc -> String.valueOf(Platform.screen())));
+                ctx.runOnClient(mc -> Platform.closeScreen());
+                server.runCommand("execute as @p at @s run fill ~-6 ~-6 ~-6 ~6 ~6 ~8 minecraft:air");
+                // stop gliding and let the rocket burn out before the next attempt
+                server.runCommand("item replace entity @a armor.chest with minecraft:air");
+                server.runCommand("kill @e[type=minecraft:firework_rocket]");
+                server.runCommand("tp @p " + high + " 0 0");
+                ctx.waitTicks(30);
+                return new boolean[]{used, chest};
+            };
+            ctx.runOnClient(mc -> module("firework_fixed").setEnabled(false));
+            boolean[] plain = attempt.apply("minecraft:stone");
+            check(plain[0] && !plain[1], "vanilla already boosts in front of a plain block");
+            boolean[] vanillaChest = attempt.apply("minecraft:chest");
+            check(!vanillaChest[0] && vanillaChest[1], "vanilla opens the chest instead of boosting");
+            ctx.runOnClient(mc -> module("firework_fixed").setEnabled(true));
+            boolean[] fixed = attempt.apply("minecraft:chest");
+            check(fixed[0] && !fixed[1], "with Firework Fixed the rocket boosts and the chest stays closed");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("firework_fixed"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-firework-fixed");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("firework_fixed").setEnabled(false);
+            });
+            server.runCommand("effect clear @a minecraft:slow_falling");
+            server.runCommand("item replace entity @a armor.chest with minecraft:air");
+            server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
+            server.runCommand("tp @p " + base[0] + " " + base[1] + " " + base[2]);
+            ctx.waitTicks(20);
+        }
+
+        // --- Mouse Tweaks: real mouse input in the survival inventory (wheel: hotbar <-> main inventory).
+        {
+            server.runCommand("gamemode survival @a");
+            server.runCommand("clear @a");
+            ctx.runOnClient(mc -> {
+                var mt = (dev.cobalmoon.core.modules.MouseTweaks) module("mouse_tweaks");
+                mt.setEnabled(true);
+                for (String k : java.util.List.of("rmb", "lmb_item", "lmb_empty", "wheel")) mt.setting(k).fromJson(true);
+            });
+            server.runCommand("item replace entity @a hotbar.0 with minecraft:cobblestone 10");
+            server.runCommand("item replace entity @a inventory.0 with minecraft:oak_planks 5");
+            server.runCommand("item replace entity @a inventory.1 with minecraft:oak_planks 6");
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> Platform.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player)));
+            ctx.waitTicks(5);
+            // cursor position (window pixels) of an inventory index: 0-8 hotbar, 9-35 main
+            java.util.function.IntFunction<double[]> at = k -> ctx.computeOnClient(mc -> {
+                var scr = (net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) Platform.screen();
+                int left, top;
+                try {
+                    var lf = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class.getDeclaredField("leftPos");
+                    var tf = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class.getDeclaredField("topPos");
+                    lf.setAccessible(true);
+                    tf.setAccessible(true);
+                    left = lf.getInt(scr);
+                    top = tf.getInt(scr);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+                var slot = scr.getMenu().slots.stream().filter(x -> x.container instanceof net.minecraft.world.entity.player.Inventory
+                        && x.getContainerSlot() == k).findFirst().orElseThrow();
+                double g = mc.getWindow().getGuiScale();
+                return new double[]{(left + slot.x + 8) * g, (top + slot.y + 8) * g};
+            });
+            java.util.function.IntFunction<Integer> count = k -> ctx.computeOnClient(mc -> mc.player.getInventory().getItem(k).getCount());
+            java.util.function.Consumer<Integer> point = k -> {
+                double[] xy = at.apply(k);
+                ctx.getInput().setCursorPos(xy[0], xy[1]);
+                ctx.waitTicks(1);
+            };
+            // Wheel: down sends one item from the hotbar to the last free main slot, three steps at once send three.
+            point.accept(0);
+            ctx.getInput().scroll(-1);
+            ctx.waitTicks(2);
+            check(count.apply(0) == 9 && count.apply(35) == 1, "a wheel step down sends one item: " + count.apply(0) + "/" + count.apply(35));
+            ctx.getInput().scroll(-3);
+            ctx.waitTicks(2);
+            check(count.apply(0) == 6 && count.apply(35) == 4, "three steps send three: " + count.apply(0) + "/" + count.apply(35));
+            point.accept(35);
+            ctx.getInput().scroll(1);
+            ctx.waitTicks(2);
+            check(count.apply(35) == 5 && count.apply(0) == 5, "a wheel step up brings one back: " + count.apply(0) + "/" + count.apply(35));
+            // LMB with an empty cursor: pick up the planks and drag over the other stack to gather it.
+            point.accept(9);
+            ctx.getInput().holdMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+            ctx.waitTicks(2);
+            point.accept(10);
+            ctx.waitTicks(2);
+            int gathered = ctx.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount());
+            ctx.getInput().releaseMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+            check(gathered == 11 && count.apply(10) == 0, "dragging gathers the same item into the cursor: " + gathered);
+            // RMB: with the 11 planks on the cursor, each slot passed gets one at once.
+            point.accept(20);
+            ctx.getInput().holdMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
+            ctx.waitTicks(2);
+            point.accept(21);
+            point.accept(22);
+            ctx.waitTicks(2);
+            boolean instant = count.apply(20) == 1 && count.apply(21) == 1 && count.apply(22) == 1;
+            ctx.getInput().releaseMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
+            ctx.waitTicks(2);
+            check(instant && ctx.computeOnClient(mc -> mc.player.containerMenu.getCarried().getCount()) == 8, "right drag places one per slot at once");
+            ctx.takeScreenshot("cobalmoon-mouse-tweaks-inventory");
+            // put the cursor down, then Shift + drag with an empty cursor moves each slot passed to the hotbar
+            point.accept(30);
+            ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+            ctx.waitTicks(2);
+            ctx.getInput().holdKey(com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT);
+            point.accept(20);
+            ctx.getInput().holdMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+            ctx.waitTicks(2);
+            point.accept(21);
+            point.accept(22);
+            ctx.getInput().releaseMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+            ctx.getInput().releaseKey(com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT);
+            ctx.waitTicks(3);
+            check(count.apply(20) == 0 && count.apply(21) == 0 && count.apply(22) == 0, "Shift + drag moves every slot passed");
+            // Off: the wheel does nothing (vanilla).
+            ctx.runOnClient(mc -> module("mouse_tweaks").setEnabled(false));
+            point.accept(0);
+            ctx.getInput().scroll(-1);
+            ctx.waitTicks(2);
+            check(count.apply(0) == 5, "with the module off the wheel moves nothing");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("mouse_tweaks"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-mouse-tweaks");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.86, mc.getWindow().getGuiScaledHeight() * 0.5, -4));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-mouse-tweaks-2");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var mt = module("mouse_tweaks");
+                for (var st : mt.settings()) st.reset();
+            });
+            server.runCommand("clear @a");
+            server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
+        }
+
+        // --- Visual Ratio: the 3D projection is stretched by exactly window aspect / chosen ratio; y stays the same.
+        {
+            server.runCommand("execute as @p at @s run tp @s ~ ~ ~ 0 0");
+            server.runCommand("execute as @p at @s run summon minecraft:armor_stand ~ ~ ~4 {NoGravity:1b,ShowArms:1b,Tags:[\"cbratio\"]}");
+            ctx.waitTicks(10);
+            // a point one block right and one up of the view centre, 5 blocks ahead, projected by the game itself
+            java.util.function.Supplier<double[]> project = () -> ctx.computeOnClient(mc -> {
+                var eye = mc.player.getEyePosition();
+                var fwd = mc.player.getViewVector(1f);
+                var right = fwd.cross(new net.minecraft.world.phys.Vec3(0, 1, 0)).normalize();
+                var p = mc.gameRenderer.projectPointToScreen(eye.add(fwd.scale(5)).add(right).add(0, 1, 0));
+                return new double[]{p.x, p.y};
+            });
+            ctx.runOnClient(mc -> module("visual_ratio").setEnabled(false));
+            ctx.waitTicks(3);
+            double[] off = project.get();
+            ctx.takeScreenshot("cobalmoon-ratio-off");
+            ctx.runOnClient(mc -> {
+                module("visual_ratio").setting("ratio").fromJson(4.0 / 3.0);
+                module("visual_ratio").setEnabled(true);
+            });
+            ctx.waitTicks(3);
+            double[] on = project.get();
+            ctx.takeScreenshot("cobalmoon-ratio-4-3");
+            double expected = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.VisualRatio.windowAspect()) / (4.0 / 3.0);
+            System.out.println("[ratio test] off=" + off[0] + "," + off[1] + " on=" + on[0] + "," + on[1] + " expected x" + expected);
+            check(Math.abs(Math.abs(on[0] / off[0]) - expected) < 0.02 * expected, "the world is stretched horizontally by window/ratio");
+            check(Math.abs(on[1] - off[1]) < 1e-3 * Math.max(1, Math.abs(off[1])), "vertical positions do not change");
+            ctx.runOnClient(mc -> module("visual_ratio").setting("ratio").fromJson(2.2));
+            ctx.waitTicks(3);
+            check(Math.abs(project.get()[0]) < Math.abs(off[0]), "a wider ratio than the window makes it narrower");
+            ctx.takeScreenshot("cobalmoon-ratio-narrow");
+            ctx.runOnClient(mc -> module("visual_ratio").setting("ratio").fromJson(4.0 / 3.0));
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("visual_ratio"));
+            });
+            ctx.waitTicks(8);
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.86, mc.getWindow().getGuiScaledHeight() * 0.5, -2));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-visual-ratio");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("visual_ratio").setEnabled(false);
+                module("visual_ratio").setting("ratio").reset();
+            });
+            server.runCommand("kill @e[tag=cbratio]");
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
         int savedAccent = ctx.computeOnClient(mc -> {

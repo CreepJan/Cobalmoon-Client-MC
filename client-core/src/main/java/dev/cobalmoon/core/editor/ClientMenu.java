@@ -1394,6 +1394,9 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.HitColorModule hc) hitColorEditor(c, hc);
         if (m instanceof dev.cobalmoon.core.modules.FreeLook fl) freeLookEditor(c, fl);
         if (m instanceof ChatMacros cm) chatMacrosEditor(c, cm);
+        if (m instanceof dev.cobalmoon.core.modules.FireworkFixed ff) fireworkEditor(c, ff);
+        if (m instanceof dev.cobalmoon.core.modules.MouseTweaks mt) mouseTweaksEditor(c, mt);
+        if (m instanceof dev.cobalmoon.core.modules.VisualRatio vr) visualRatioEditor(c, vr);
         if (m instanceof dev.cobalmoon.core.modules.ItemPhysics ip) itemPhysicsEditor(c, ip);
         if (m instanceof dev.cobalmoon.core.modules.MotionBlur mb) motionBlurEditor(c, mb);
         if (m instanceof dev.cobalmoon.core.modules.ScoreboardModule sb) scoreboardEditor(c, sb);
@@ -1412,7 +1415,8 @@ public final class ClientMenu {
             section(c, Tr.of("cobalmoon.menu.options"));
             for (Setting<?> s : visible) settingRow(c, s, m);
         } else if (els.isEmpty() && !(m instanceof ViewModel) && !(m instanceof dev.cobalmoon.core.modules.Saturation)
-                && !(m instanceof dev.cobalmoon.core.modules.MotionBlur) && !(m instanceof dev.cobalmoon.core.modules.Performance)) {
+                && !(m instanceof dev.cobalmoon.core.modules.MotionBlur) && !(m instanceof dev.cobalmoon.core.modules.Performance)
+                && !(m instanceof dev.cobalmoon.core.modules.MouseTweaks) && !(m instanceof dev.cobalmoon.core.modules.VisualRatio)) {
             infoRow(c, Tr.of("cobalmoon.editor.no_settings"), FAINT);
         }
         cy += d(6);
@@ -2389,6 +2393,138 @@ public final class ClientMenu {
             }
             cy += nh + d(10);
         }
+    }
+
+    // ---- Visual Ratio editor -----------------------------------------------------------------------
+
+    /** Ratio slider with the value, common ratios, "no distortion", a side-by-side preview and the server note. */
+    private void visualRatioEditor(GuiCanvas c, dev.cobalmoon.core.modules.VisualRatio vr) {
+        var setting = vr.ratioSetting();
+        double r = setting.get(), win = dev.cobalmoon.core.modules.VisualRatio.windowAspect();
+        double stretch = dev.cobalmoon.core.modules.VisualRatio.stretch(win, r);
+        Runnable dirty = () -> modules.markDirty(vr);
+
+        section(c, Tr.of("cobalmoon.ratio.title"));
+        sliderRow(c, Tr.of("cobalmoon.ratio.ratio"), dev.cobalmoon.core.modules.VisualRatio.label(r)
+                        + (dev.cobalmoon.core.modules.VisualRatio.label(r).contains(":") ? String.format(Locale.ROOT, "  (%.2f)", r) : ""),
+                setting.fraction(), f -> { setting.setFraction(f); dirty.run(); });
+        // common ratios
+        double[][] presets = dev.cobalmoon.core.modules.VisualRatio.PRESETS;
+        int g = d(6), bh = d(30), bw = (rw - g * (presets.length - 1)) / presets.length;
+        for (int i = 0; i < presets.length; i++) {
+            double pr = presets[i][0] / presets[i][1];
+            String l = (int) presets[i][0] + ":" + (int) presets[i][1];
+            int bx = rx + i * (bw + g);
+            boolean on = Math.abs(pr - r) < 0.006;
+            if (!measuring) Glass.button(c, bx, cy, bw, bh, l, on, hover(bx, cy, bw, bh), true, fs(12));
+            hit(bx, cy, bw, bh, () -> { setting.set(pr); dirty.run(); });
+        }
+        cy += bh + d(10);
+        String effect = Math.abs(stretch - 1) < 0.01 ? Tr.of("cobalmoon.ratio.effect_none")
+                : Tr.of(stretch > 1 ? "cobalmoon.ratio.effect_wider" : "cobalmoon.ratio.effect_narrower",
+                        Math.round(Math.abs(stretch - 1) * 100), dev.cobalmoon.core.modules.VisualRatio.label(win));
+        infoRow(c, effect, TEXT);
+        buttonRow(c, Tr.of("cobalmoon.ratio.restore"), false, () -> {
+            setting.set(Math.max(dev.cobalmoon.core.modules.VisualRatio.MIN, Math.min(dev.cobalmoon.core.modules.VisualRatio.MAX, win)));
+            dirty.run();
+        });
+
+        section(c, Tr.of("cobalmoon.ratio.preview_title"));
+        ratioPreview(c, win, stretch);
+        infoRow(c, Tr.of(vr.isEnabled() ? "cobalmoon.ratio.live" : "cobalmoon.ratio.off"), FAINT);
+        noteBox(c, Tr.of("cobalmoon.ratio.note"), WARN);
+    }
+
+    /** Two small screens: the same figure as Minecraft draws it and stretched by the chosen ratio. */
+    private void ratioPreview(GuiCanvas c, double win, double stretch) {
+        int g = d(10), pw = (rw - g) / 2, ph = Math.min(d(120), (int) Math.round(pw / Math.max(1.0, win)));
+        for (int k = 0; k < 2; k++) {
+            String l = Tr.of(k == 0 ? "cobalmoon.ratio.preview_vanilla" : "cobalmoon.ratio.preview_ratio");
+            text(c, Glass.ellipsize(c, l, pw, fs(11), true), rx + k * (pw + g), cy, fs(11), true, k == 1 ? SKY : MUTED);
+        }
+        cy += fs(11) + d(6);
+        for (int k = 0; k < 2; k++) {
+            int px = rx + k * (pw + g), py = cy;
+            double sx = k == 0 ? 1 : stretch;
+            if (!measuring) {
+                RoundRect.fill(c, px, py, pw, ph, d(8), 0xFF0E1A3A);
+                RoundRect.ring(c, px, py, pw, ph, d(8), k == 1 ? withAlpha(COBALT_SOFT, 0xAA) : BORDER);
+                int cx = px + pw / 2, base = py + ph * 4 / 5;
+                c.fill(px + d(2), base, px + pw - d(2), py + ph - d(2), 0xFF1E3B2A); // ground
+                // a figure: head, body, legs, scaled horizontally
+                int u = Math.max(2, ph / 18);
+                rectC(c, cx - u * 2 * sx, base - u * 12, u * 4 * sx, u * 4, 0xFFE9C9A7);
+                rectC(c, cx - u * 2 * sx, base - u * 8, u * 4 * sx, u * 5, COBALT_SOFT);
+                rectC(c, cx - u * 2 * sx, base - u * 3, u * 4 * sx, u * 3, 0xFF2D3F75);
+                // a round target next to it
+                int r = u * 3, ox = (int) Math.round(u * 8 * sx);
+                for (int yy = -r; yy <= r; yy++) {
+                    double half = Math.sqrt(r * r - yy * yy) * sx;
+                    rectC(c, cx + ox - half, base - u * 7 + yy, half * 2, 1, 0xFFFFC86B);
+                }
+            }
+        }
+        cy += ph + d(8);
+    }
+
+    private static void rectC(GuiCanvas c, double x, double y, double w, double h, int col) {
+        int x0 = (int) Math.round(x), y0 = (int) Math.round(y);
+        c.fill(x0, y0, x0 + Math.max(1, (int) Math.round(w)), y0 + Math.max(1, (int) Math.round(h)), col);
+    }
+
+    // ---- Mouse Tweaks editor -----------------------------------------------------------------------
+
+    /** Each tweak with what it does under it; the wheel's own options only while the wheel tweak is on. */
+    private void mouseTweaksEditor(GuiCanvas c, dev.cobalmoon.core.modules.MouseTweaks mt) {
+        infoRow(c, Tr.of("cobalmoon.mousetweaks.where"), MUTED);
+
+        section(c, Tr.of("cobalmoon.mousetweaks.rmb_title"));
+        settingRow(c, mt.rmbSetting(), mt);
+        infoRow(c, Tr.of("cobalmoon.mousetweaks.rmb.help"), FAINT);
+
+        section(c, Tr.of("cobalmoon.mousetweaks.lmb_title"));
+        settingRow(c, mt.lmbItemSetting(), mt);
+        infoRow(c, Tr.of("cobalmoon.mousetweaks.lmb_item.help"), FAINT);
+        settingRow(c, mt.lmbEmptySetting(), mt);
+        infoRow(c, Tr.of("cobalmoon.mousetweaks.lmb_empty.help"), FAINT);
+
+        section(c, Tr.of("cobalmoon.mousetweaks.wheel_title"));
+        settingRow(c, mt.wheelSetting(), mt);
+        infoRow(c, Tr.of("cobalmoon.mousetweaks.wheel.help"), FAINT);
+        if (mt.wheelSetting().get()) {
+            settingRow(c, mt.directionSetting(), mt);
+            settingRow(c, mt.orderSetting(), mt);
+            infoRow(c, Tr.of("cobalmoon.mousetweaks.order.help"), FAINT);
+            settingRow(c, mt.scalingSetting(), mt);
+            settingRow(c, mt.perStepSetting(), mt);
+            infoRow(c, Tr.of("cobalmoon.mousetweaks.per_step.help"), FAINT);
+        }
+        noteBox(c, Tr.of("cobalmoon.mousetweaks.clicks"), WARN);
+    }
+
+    // ---- Firework Fixed editor ---------------------------------------------------------------------
+
+    /** Status (off / ready / working now) and what Minecraft already does versus what the module changes. */
+    private void fireworkEditor(GuiCanvas c, dev.cobalmoon.core.modules.FireworkFixed ff) {
+        section(c, Tr.of("cobalmoon.freelook.status_title"));
+        var p = Minecraft.getInstance().player;
+        boolean gliding = p != null && p.isFallFlying();
+        boolean live = ff.isEnabled() && gliding;
+        String status = Tr.of(!ff.isEnabled() ? "cobalmoon.firework.status_off" : live ? "cobalmoon.firework.status_live" : "cobalmoon.firework.status_ready");
+        int sh = d(34);
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, sh, d(9), live ? 0x334ADE9B : 0x14A9C1FF);
+            RoundRect.ring(c, rx, cy, rw, sh, d(9), live ? 0x804ADE9B : BORDER);
+            int dot = d(8);
+            RoundRect.fill(c, rx + d(12), cy + (sh - dot) / 2, dot, dot, dot / 2, !ff.isEnabled() ? 0xFF55607A : live ? 0xFF4ADE9B : 0xFF5B86FF);
+        }
+        text(c, Glass.ellipsize(c, status, rw - d(40), fs(12), false), rx + d(28), cy + (sh - fs(12)) / 2, fs(12), false, TEXT);
+        cy += sh + d(10);
+
+        section(c, Tr.of("cobalmoon.firework.version_title"));
+        infoRow(c, Tr.of("cobalmoon.firework.vanilla", dev.cobalmoon.api.Cobalmoon.api().minecraftVersion()), MUTED);
+        infoRow(c, Tr.of("cobalmoon.firework.fixes"), TEXT);
+        infoRow(c, Tr.of("cobalmoon.firework.safe"), FAINT);
     }
 
     // ---- Chat Macros editor ------------------------------------------------------------------------
