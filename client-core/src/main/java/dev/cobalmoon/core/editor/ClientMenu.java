@@ -1397,6 +1397,7 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.FireworkFixed ff) fireworkEditor(c, ff);
         if (m instanceof dev.cobalmoon.core.modules.MouseTweaks mt) mouseTweaksEditor(c, mt);
         if (m instanceof dev.cobalmoon.core.modules.VisualRatio vr) visualRatioEditor(c, vr);
+        if (m instanceof dev.cobalmoon.core.modules.GammaUtils gu) gammaEditor(c, gu);
         if (m instanceof dev.cobalmoon.core.modules.ItemPhysics ip) itemPhysicsEditor(c, ip);
         if (m instanceof dev.cobalmoon.core.modules.MotionBlur mb) motionBlurEditor(c, mb);
         if (m instanceof dev.cobalmoon.core.modules.ScoreboardModule sb) scoreboardEditor(c, sb);
@@ -1416,7 +1417,8 @@ public final class ClientMenu {
             for (Setting<?> s : visible) settingRow(c, s, m);
         } else if (els.isEmpty() && !(m instanceof ViewModel) && !(m instanceof dev.cobalmoon.core.modules.Saturation)
                 && !(m instanceof dev.cobalmoon.core.modules.MotionBlur) && !(m instanceof dev.cobalmoon.core.modules.Performance)
-                && !(m instanceof dev.cobalmoon.core.modules.MouseTweaks) && !(m instanceof dev.cobalmoon.core.modules.VisualRatio)) {
+                && !(m instanceof dev.cobalmoon.core.modules.MouseTweaks) && !(m instanceof dev.cobalmoon.core.modules.VisualRatio)
+                && !(m instanceof dev.cobalmoon.core.modules.GammaUtils)) {
             infoRow(c, Tr.of("cobalmoon.editor.no_settings"), FAINT);
         }
         cy += d(6);
@@ -2393,6 +2395,97 @@ public final class ClientMenu {
             }
             cy += nh + d(10);
         }
+    }
+
+    // ---- Gamma Utils editor ------------------------------------------------------------------------
+
+    private net.minecraft.client.KeyMapping bindingGamma;
+
+    /** A key with a button to assign it (Esc cancels), a button to clear it and a note when another binding shares it. */
+    private void gammaKeyRow(GuiCanvas c, String label, net.minecraft.client.KeyMapping key) {
+        if (key == null) return;
+        boolean binding = bindingGamma == key;
+        String name = binding ? Tr.of("cobalmoon.freelook.press_key")
+                : key.isUnbound() ? Tr.of("cobalmoon.gamma.unbound") : key.getTranslatedKeyMessage().getString();
+        int h = d(32), cw = d(32), bw = Math.min(d(150), rw / 2);
+        text(c, Glass.ellipsize(c, label, rw - bw - cw - d(16), fs(13), false), rx, cy + (h - fs(13)) / 2, fs(13), false, TEXT);
+        int bx = rx + rw - bw - cw - d(6);
+        if (!measuring) Glass.button(c, bx, cy, bw, h, Glass.ellipsize(c, name, bw - d(12), fs(12), true), binding, hover(bx, cy, bw, h), true, fs(12));
+        hit(bx, cy, bw, h, () -> { commitNumber(); bindingGamma = binding ? null : key; });
+        int xx = rx + rw - cw;
+        if (!measuring) Glass.button(c, xx, cy, cw, h, "\u00D7", false, hover(xx, cy, cw, h), !key.isUnbound(), fs(13));
+        hit(xx, cy, cw, h, () -> {
+            if (key.isUnbound()) return;
+            key.setKey(com.mojang.blaze3d.platform.InputConstants.UNKNOWN);
+            net.minecraft.client.KeyMapping.resetMapping();
+            Minecraft.getInstance().options.save();
+        });
+        cy += h + d(6);
+        if (!key.isUnbound()) {
+            List<String> others = new ArrayList<>();
+            for (var k : Minecraft.getInstance().options.keyMappings) {
+                if (k != key && !k.isUnbound() && k.same(key)) others.add(Tr.of(k.getName()));
+            }
+            if (!others.isEmpty()) noteBox(c, Tr.of("cobalmoon.gamma.conflict", String.join(", ", others)), WARN);
+        }
+    }
+
+    /** Current value, the two values, keys, transition, limits, step, message and what happens when it is turned off. */
+    private void gammaEditor(GuiCanvas c, dev.cobalmoon.core.modules.GammaUtils gu) {
+        // status: the value in use, as a bar over the 0-1500% range
+        section(c, Tr.of("cobalmoon.freelook.status_title"));
+        double now = gu.isEnabled() ? gu.target() : dev.cobalmoon.core.modules.GammaUtils.vanillaPercent();
+        String which = !gu.isEnabled() ? Tr.of("cobalmoon.gamma.status_off", dev.cobalmoon.core.modules.GammaUtils.vanillaPercent())
+                : Tr.of(gu.toggled() ? "cobalmoon.gamma.status_alt" : "cobalmoon.gamma.status_normal", Math.round(now));
+        int sh = d(46);
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, sh, d(9), 0x14A9C1FF);
+            RoundRect.ring(c, rx, cy, rw, sh, d(9), BORDER);
+            int bx = rx + d(12), bw = rw - d(24), by = cy + sh - d(14), bh = d(5);
+            RoundRect.fill(c, bx, by, bw, bh, bh / 2, 0x33A9C1FF);
+            int fw = (int) Math.round(bw * Math.max(0, Math.min(1, now / dev.cobalmoon.core.modules.GammaUtils.MAX)));
+            if (fw > 0) RoundRect.fill(c, bx, by, Math.max(bh, fw), bh, bh / 2, gu.isEnabled() ? 0xFFFFE066 : 0xFF55607A);
+        }
+        text(c, Glass.ellipsize(c, which, rw - d(24), fs(12), false), rx + d(12), cy + d(9), fs(12), false, TEXT);
+        cy += sh + d(8);
+        if (gu.isEnabled()) {
+            buttonPair(c, Tr.of("cobalmoon.gamma.switch_now"), true, gu::switchValue,
+                    Tr.of("cobalmoon.gamma.back_normal"), false, () -> { if (gu.toggled()) gu.switchValue(); else gu.normalSetting().set(gu.normalSetting().get()); });
+        }
+
+        section(c, Tr.of("cobalmoon.gamma.values_title"));
+        settingRow(c, gu.normalSetting(), gu);
+        settingRow(c, gu.alternateSetting(), gu);
+        infoRow(c, Tr.of("cobalmoon.gamma.values.help"), FAINT);
+
+        section(c, Tr.of("cobalmoon.gamma.keys_title"));
+        gammaKeyRow(c, Tr.of("key.cobalmoon.gamma_toggle"), gu.toggleKey());
+        gammaKeyRow(c, Tr.of("key.cobalmoon.gamma_up"), gu.upKey());
+        gammaKeyRow(c, Tr.of("key.cobalmoon.gamma_down"), gu.downKey());
+        settingRow(c, gu.stepSetting(), gu);
+        infoRow(c, Tr.of("cobalmoon.gamma.step.help"), FAINT);
+        settingRow(c, gu.messageSetting(), gu);
+
+        section(c, Tr.of("cobalmoon.gamma.transition_title"));
+        settingRow(c, gu.smoothSetting(), gu);
+        if (gu.smoothSetting().get()) {
+            settingRow(c, gu.speedSetting(), gu);
+            infoRow(c, Tr.of("cobalmoon.gamma.speed.help"), FAINT);
+        }
+
+        section(c, Tr.of("cobalmoon.gamma.limits_title"));
+        settingRow(c, gu.limitSetting(), gu);
+        if (gu.limitSetting().get()) {
+            settingRow(c, gu.minSetting(), gu);
+            settingRow(c, gu.maxSetting(), gu);
+            if (gu.minSetting().get() > gu.maxSetting().get()) noteBox(c, Tr.of("cobalmoon.gamma.limits_swapped"), WARN);
+        }
+        infoRow(c, Tr.of("cobalmoon.gamma.limits.help"), FAINT);
+
+        section(c, Tr.of("cobalmoon.gamma.restore_title"));
+        settingRow(c, gu.rememberSetting(), gu);
+        infoRow(c, Tr.of("cobalmoon.gamma.restore.help", dev.cobalmoon.core.modules.GammaUtils.vanillaPercent()), MUTED);
+        infoRow(c, Tr.of("cobalmoon.gamma.versions"), FAINT);
     }
 
     // ---- Visual Ratio editor -----------------------------------------------------------------------
@@ -3964,6 +4057,17 @@ public final class ClientMenu {
             ChatMacros cm = ChatMacros.module();
             ChatMacros.Macro mm = cm == null ? null : cm.find(id);
             if (key != KEY_ESCAPE && mm != null) cm.update(mm.withKey(dev.cobalmoon.core.compat.Platform.keyboardKey(key).getName()));
+            return true;
+        }
+        if (bindingGamma != null) {
+            net.minecraft.client.KeyMapping k = bindingGamma;
+            bindingGamma = null;
+            swallowChar = true;
+            if (key != KEY_ESCAPE) {
+                k.setKey(dev.cobalmoon.core.compat.Platform.keyboardKey(key));
+                net.minecraft.client.KeyMapping.resetMapping();
+                Minecraft.getInstance().options.save();
+            }
             return true;
         }
         if (bindingFreeLook) {

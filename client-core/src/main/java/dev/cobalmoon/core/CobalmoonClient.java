@@ -150,6 +150,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.FireworkFixed());
         modules.register(new dev.cobalmoon.core.modules.MouseTweaks());
         modules.register(new dev.cobalmoon.core.modules.VisualRatio());
+        dev.cobalmoon.core.modules.GammaUtils gamma = modules.register(new dev.cobalmoon.core.modules.GammaUtils());
         // Training & analysis
         modules.register(new dev.cobalmoon.core.modules.FightAnalysisModule(store.root()));
         modules.register(new dev.cobalmoon.core.modules.TrainingModule());
@@ -169,6 +170,10 @@ public final class CobalmoonClient implements ClientModInitializer {
         zoom.bindKey(zoomKey);
         KeyMapping freeLookKey = Platform.registerKey("key.cobalmoon.freelook", com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
         freeLook.bindKey(freeLookKey);
+        gamma.bindKeys(
+                Platform.registerKey("key.cobalmoon.gamma_toggle", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()), // G is taken in 26.x
+                Platform.registerKey("key.cobalmoon.gamma_up", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()),
+                Platform.registerKey("key.cobalmoon.gamma_down", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
         List<KeyMapping> slotKeys = new ArrayList<>();
         for (GameplayModules.HotbarBinds.Kind k : GameplayModules.HotbarBinds.Kind.values()) {
             slotKeys.add(Platform.registerKey(GameplayModules.HotbarBinds.keyName(k), com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));

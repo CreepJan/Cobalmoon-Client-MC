@@ -1553,6 +1553,84 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             server.runCommand("kill @e[tag=cbratio]");
         }
 
+        // --- Gamma Utils: at night the picture gets brighter with 1500%, G switches values, Minecraft's option is untouched.
+        {
+            server.runCommand("time set midnight");
+            server.runCommand("weather clear");
+            server.runCommand("effect clear @a minecraft:night_vision");
+            float[] look = ctx.computeOnClient(mc -> new float[]{mc.player.getYRot(), mc.player.getXRot()});
+            server.runCommand("execute as @p at @s run tp @s ~ ~ ~ ~ 60");
+            ctx.waitTicks(20);
+            double optionBefore = ctx.computeOnClient(mc -> mc.options.gamma().get());
+            java.util.function.Function<String, Double> luma = name -> {
+                java.nio.file.Path shot = ctx.takeScreenshot(name);
+                try {
+                    var img = javax.imageio.ImageIO.read(shot.toFile());
+                    long sum = 0;
+                    int n = 0;
+                    for (int y = 0; y < img.getHeight(); y += 4) {
+                        for (int x = 0; x < img.getWidth(); x += 4) {
+                            int rgb = img.getRGB(x, y);
+                            sum += ((rgb >> 16) & 255) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114;
+                            n++;
+                        }
+                    }
+                    return sum / (n * 1000.0);
+                } catch (java.io.IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            ctx.runOnClient(mc -> module("gamma_utils").setEnabled(false));
+            ctx.waitTicks(5);
+            double off = luma.apply("cobalmoon-gamma-off");
+            ctx.runOnClient(mc -> {
+                module("gamma_utils").setting("message").fromJson(true);
+                module("gamma_utils").setEnabled(true);
+                ((dev.cobalmoon.core.modules.GammaUtils) module("gamma_utils")).toggleKey()
+                        .setKey(Platform.keyboardKey(com.mojang.blaze3d.platform.InputConstants.KEY_G));
+                net.minecraft.client.KeyMapping.resetMapping();
+            });
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_G);
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.GammaUtils) module("gamma_utils")).toggled()), "G switches to the alternate value");
+            double bright = luma.apply("cobalmoon-gamma-1500");
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_G);
+            ctx.waitTicks(5);
+            double back = luma.apply("cobalmoon-gamma-100");
+            ctx.runOnClient(mc -> module("gamma_utils").setEnabled(false));
+            ctx.waitTicks(5);
+            double offAgain = luma.apply("cobalmoon-gamma-off-again");
+            System.out.println("[gamma test] off=" + off + " 1500=" + bright + " 100=" + back + " offAgain=" + offAgain);
+            check(bright > off * 1.5 + 5, "1500% makes the night clearly brighter");
+            check(back < bright, "switching back lowers it again");
+            check(Math.abs(offAgain - off) < 3, "turning the module off brings Minecraft's brightness back");
+            check(ctx.computeOnClient(mc -> mc.options.gamma().get()) == optionBefore, "Minecraft's saved brightness option never changes");
+            server.runCommand("time set day");
+            server.runCommand("execute as @p at @s run tp @s ~ ~ ~ " + look[0] + " " + look[1]);
+            ctx.waitTicks(5);
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                module("gamma_utils").setEnabled(true);
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("gamma_utils"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-gamma");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.86, mc.getWindow().getGuiScaledHeight() * 0.5, -4));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-gamma-2");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var g = module("gamma_utils");
+                g.setEnabled(false);
+                for (var st : g.settings()) st.reset();
+                ((dev.cobalmoon.core.modules.GammaUtils) g).toggleKey().setKey(com.mojang.blaze3d.platform.InputConstants.UNKNOWN);
+                net.minecraft.client.KeyMapping.resetMapping();
+            });
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
         int savedAccent = ctx.computeOnClient(mc -> {
