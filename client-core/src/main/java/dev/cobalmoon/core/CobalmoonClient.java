@@ -43,6 +43,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Fabric client entrypoint of the Cobalmoon core. */
 public final class CobalmoonClient implements ClientModInitializer {
+    private static dev.cobalmoon.core.configs.Configs configs;
+
+    /** Saved configurations (the menu's Configs page), or null before the client has started. */
+    public static dev.cobalmoon.core.configs.Configs configs() { return configs; }
+
     public static final Logger LOG = LoggerFactory.getLogger("Cobalmoon");
     // Key codes come from InputConstants: GLFW codes on 1.21.11, SDL scancodes on 26.x.
 
@@ -111,10 +116,24 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.TargetHud());
         var freeLook = new dev.cobalmoon.core.modules.FreeLook();
         modules.register(freeLook);
+        modules.register(new dev.cobalmoon.core.modules.ItemPhysics());
+        modules.register(new dev.cobalmoon.core.modules.MotionBlur());
+        modules.register(new dev.cobalmoon.core.modules.ScoreboardModule());
+        dev.cobalmoon.core.modules.CritSounds.init(new dev.cobalmoon.core.sound.CustomSounds(store.root().resolve("sounds")));
+        modules.register(new dev.cobalmoon.core.modules.CritSounds());
+        modules.register(new dev.cobalmoon.core.modules.Performance());
         Platform.registerBlockOverlay();
         Platform.registerTargetRing();
         Platform.registerHitbox();
         Platform.registerDamageNumbers();
+        Platform.registerScoreboard();
+        configs = new dev.cobalmoon.core.configs.Configs(modules, store.root().resolve("configs"),
+                net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("minecraft")
+                        .map(mc -> mc.getMetadata().getVersion().getFriendlyString()).orElse("?"),
+                "Fabric", () -> {
+                    var mc = net.minecraft.client.Minecraft.getInstance();
+                    return mc.getUser() == null ? "" : mc.getUser().getName();
+                });
         modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.TimeOfDay());
         modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.Weather());
         modules.register(new dev.cobalmoon.core.atmosphere.Atmosphere());

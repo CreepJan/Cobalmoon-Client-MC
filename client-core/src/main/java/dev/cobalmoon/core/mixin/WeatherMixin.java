@@ -20,6 +20,10 @@ abstract class WeatherMixin {
     @Inject(method = "getRainLevel(F)F", at = @At("HEAD"), cancellable = true)
     private void cobalmoon$rain(float partialTick, CallbackInfoReturnable<Float> cir) {
         if (!((Object) this instanceof ClientLevel)) return;
+        if (dev.cobalmoon.core.modules.Performance.hidesWeather()) { // Performance: no rain or snow on screen
+            cir.setReturnValue(0f);
+            return;
+        }
         float v = AtmosphereModules.Weather.rain();
         if (!Float.isNaN(v)) cir.setReturnValue(v);
     }

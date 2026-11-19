@@ -28,8 +28,13 @@ abstract class GradeMixin {
     @Inject(method = "render", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/LevelRenderer;doEntityOutline()V", shift = At.Shift.AFTER))
     private void cobalmoon$grade(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
-        if (!ColorGrade.update()) return;
         Minecraft mc = Minecraft.getInstance();
+        // motion blur first, then the colour grade on the result; each runs only while it does something
+        if (dev.cobalmoon.core.modules.MotionBlur.update()) {
+            var blur = mc.getShaderManager().getPostChain(dev.cobalmoon.core.modules.MotionBlur.EFFECT, LevelTargetBundle.MAIN_TARGETS);
+            if (blur != null) blur.process(mc.getMainRenderTarget(), resourcePool);
+        }
+        if (!ColorGrade.update()) return;
         var chain = mc.getShaderManager().getPostChain(ColorGrade.EFFECT, LevelTargetBundle.MAIN_TARGETS);
         if (chain != null) chain.process(mc.getMainRenderTarget(), resourcePool);
     }

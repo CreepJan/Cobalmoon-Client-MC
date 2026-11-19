@@ -150,4 +150,51 @@ public final class Platform {
     public static com.mojang.blaze3d.platform.InputConstants.Key keyboardKey(int code) {
         return com.mojang.blaze3d.platform.InputConstants.Type.KEYBOARD.getOrCreate(code);
     }
+
+    /** Scoreboard: vanilla's sidebar is drawn only while Cobalmoon's scoreboard module is off. */
+    public static void registerScoreboard() {
+        HudElementRegistry.replaceElement(VanillaHudElements.SCOREBOARD, vanilla -> (graphics, delta) -> {
+            if (!dev.cobalmoon.core.modules.ScoreboardModule.hidesVanilla()) vanilla.extractRenderState(graphics, delta);
+        });
+    }
+
+    /** The sidebar slot for a team's colour (vanilla shows that objective to the team first), or null. */
+    public static net.minecraft.world.scores.DisplaySlot teamSidebarSlot(net.minecraft.world.scores.PlayerTeam team) {
+        return team.getColor().map(net.minecraft.world.scores.TeamColor::displaySlot).orElse(null);
+    }
+
+    private static org.lwjgl.sdl.SDL_DialogFileCallback pickerCallback;
+
+    /**
+     * Asks for a sound file with SDL's file picker (26.x moved from GLFW to SDL). Must start on the game thread;
+     * the answer comes back on it too. Null when cancelled.
+     */
+    public static void pickAudioFile(String title, String filterName, java.util.function.Consumer<String> done) {
+        if (pickerCallback != null) return; // one picker at a time
+        var filters = org.lwjgl.sdl.SDL_DialogFileFilter.malloc(1);
+        java.nio.ByteBuffer name = org.lwjgl.system.MemoryUtil.memUTF8(filterName), pattern = org.lwjgl.system.MemoryUtil.memUTF8("ogg;wav");
+        filters.get(0).name(name).pattern(pattern);
+        pickerCallback = org.lwjgl.sdl.SDL_DialogFileCallback.create((userdata, list, filter) -> {
+            String picked = null;
+            if (list != 0) {
+                long first = org.lwjgl.system.MemoryUtil.memGetAddress(list);
+                if (first != 0) picked = org.lwjgl.system.MemoryUtil.memUTF8(first);
+            }
+            String result = picked;
+            Minecraft.getInstance().execute(() -> {
+                done.accept(result);
+                if (pickerCallback != null) pickerCallback.free();
+                pickerCallback = null;
+                filters.free();
+                org.lwjgl.system.MemoryUtil.memFree(name);
+                org.lwjgl.system.MemoryUtil.memFree(pattern);
+            });
+        });
+        org.lwjgl.sdl.SDLDialog.SDL_ShowOpenFileDialog(pickerCallback, 0L, 0L, filters, (CharSequence) null, false);
+    }
+
+    /** Opens a folder in the system's file manager. */
+    public static void openFolder(java.nio.file.Path dir) {
+        org.lwjgl.sdl.SDLMisc.SDL_OpenURL(dir.toUri().toString());
+    }
 }

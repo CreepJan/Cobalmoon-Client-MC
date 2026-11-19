@@ -135,4 +135,39 @@ public final class Platform {
     public static com.mojang.blaze3d.platform.InputConstants.Key keyboardKey(int code) {
         return com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(code);
     }
+
+    /** Scoreboard: vanilla's sidebar is drawn only while Cobalmoon's scoreboard module is off. */
+    public static void registerScoreboard() {
+        HudElementRegistry.replaceElement(VanillaHudElements.SCOREBOARD, vanilla -> (graphics, delta) -> {
+            if (!dev.cobalmoon.core.modules.ScoreboardModule.hidesVanilla()) vanilla.render(graphics, delta);
+        });
+    }
+
+    /** The sidebar slot for a team's colour (vanilla shows that objective to the team first), or null. */
+    public static net.minecraft.world.scores.DisplaySlot teamSidebarSlot(net.minecraft.world.scores.PlayerTeam team) {
+        return net.minecraft.world.scores.DisplaySlot.teamColorToSlot(team.getColor());
+    }
+
+    /** Asks for a sound file with the system's file picker (tinyfd, off the game thread); null when cancelled. */
+    public static void pickAudioFile(String title, String filterName, java.util.function.Consumer<String> done) {
+        Thread t = new Thread(() -> {
+            String path = null;
+            try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+                var filters = stack.mallocPointer(2);
+                filters.put(stack.UTF8("*.ogg")).put(stack.UTF8("*.wav")).flip();
+                path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(title, "", filters, filterName, false);
+            } catch (Throwable e) {
+                dev.cobalmoon.core.CobalmoonClient.LOG.warn("File picker failed", e);
+            }
+            String picked = path;
+            Minecraft.getInstance().execute(() -> done.accept(picked));
+        }, "Cobalmoon file picker");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Opens a folder in the system's file manager. */
+    public static void openFolder(java.nio.file.Path dir) {
+        net.minecraft.util.Util.getPlatform().openPath(dir);
+    }
 }

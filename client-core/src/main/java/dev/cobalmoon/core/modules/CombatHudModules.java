@@ -26,12 +26,16 @@ public final class CombatHudModules {
 
     /** Latency to the server, from the tab list. */
     public static final class Ping extends Module {
+        private final LarpValue larp = new LarpValue(this::setting, 0, 999, 1, 20, 15, 25);
+
         public Ping() {
             super("ping", "cobalmoon.module.ping", "cobalmoon.module.ping.desc", Category.HUD);
             hud(new TextHudElement("ping", "cobalmoon.module.ping", Anchor.TOP_LEFT, 4, 92) {
                 @Override
                 protected List<String> lines(boolean preview) {
-                    return List.of(labeled("Ping", ping() + " ms"));
+                    // Larp Mode only changes this text; the connection's real latency is untouched
+                    String ms = larp.on() ? larp.text(System.currentTimeMillis(), 0) : Integer.toString(ping());
+                    return List.of(labeled("Ping", ms + " ms"));
                 }
             });
         }

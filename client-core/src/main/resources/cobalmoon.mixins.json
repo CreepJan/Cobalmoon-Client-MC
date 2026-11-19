@@ -38,7 +38,13 @@
     "GlintBuffersMixin",
     "DamageCameraMixin",
     "FreeLookMouseMixin",
-    "FreeLookCameraMixin"
+    "FreeLookCameraMixin",
+    "ItemPhysicsStateMixin",
+    "ItemPhysicsRenderMixin",
+    "CritAnimationMixin",
+    "PerformanceEntityMixin",
+    "PerformanceBlockEntityMixin",
+    "PerformanceParticleMixin"
   ],
   "injectors": {
     "defaultRequire": 1

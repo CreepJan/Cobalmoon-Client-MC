@@ -12,17 +12,20 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * World colours (26.x): the game keeps a list of post effects to apply each frame; the colour grade is in it
- * only while some value differs from neutral, so it costs nothing otherwise.
+ * World colours and motion blur (26.x): the game keeps a list of post effects to apply each frame; each of ours
+ * is in it only while it does something, so it costs nothing otherwise.
  */
 @Mixin(value = GameRenderer.class, priority = 1100)
 abstract class GradeMixin {
     @Inject(method = "extract", at = @At("HEAD"))
     private void cobalmoon$grade(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
         var requested = ((GameRenderer) (Object) this).getRequestedPostEffects();
+        boolean blur = dev.cobalmoon.core.modules.MotionBlur.update();
         boolean want = ColorGrade.update();
-        boolean has = requested.contains(ColorGrade.EFFECT);
-        if (want && !has) requested.add(ColorGrade.EFFECT);
-        else if (!want && has) requested.remove(ColorGrade.EFFECT);
+        // ours are kept in a fixed order at the end: motion blur first, then the colour grade on the result
+        requested.remove(dev.cobalmoon.core.modules.MotionBlur.EFFECT);
+        requested.remove(ColorGrade.EFFECT);
+        if (blur) requested.add(dev.cobalmoon.core.modules.MotionBlur.EFFECT);
+        if (want) requested.add(ColorGrade.EFFECT);
     }
 }

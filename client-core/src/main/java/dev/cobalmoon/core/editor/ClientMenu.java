@@ -62,12 +62,12 @@ import static dev.cobalmoon.core.ui.Glass.*;
 public final class ClientMenu {
     /** Sidebar sections. */
     public enum Page {
-        MODULES, HUD, VISUAL, ATMOSPHERE, KILL_EFFECTS, COMBAT, MOVEMENT, SETTINGS;
+        MODULES, HUD, VISUAL, ATMOSPHERE, KILL_EFFECTS, COMBAT, MOVEMENT, CONFIGS, SETTINGS;
 
         String title() { return Tr.of("cobalmoon.menu.page." + name().toLowerCase(Locale.ROOT)); }
         String subtitle() { return Tr.of("cobalmoon.menu.page." + name().toLowerCase(Locale.ROOT) + ".sub"); }
 
-        boolean lists() { return this != SETTINGS; }
+        boolean lists() { return this != SETTINGS && this != CONFIGS; }
 
         boolean has(Module m) {
             Category c = m.category();
@@ -416,7 +416,8 @@ public final class ClientMenu {
         if (pg != Page.SETTINGS) {
             int on = 0, all = 0;
             for (Module m : modules.all()) if (pg.has(m)) { all++; if (m.isEnabled()) on++; }
-            String cnt = on + "/" + all;
+            var cfgs = CobalmoonClient.configs();
+            String cnt = pg == Page.CONFIGS ? String.valueOf(cfgs == null ? 0 : cfgs.list().size()) : on + "/" + all;
             int cw = c.uiWidth(cnt, fs(11), true);
             text(c, cnt, right - cw, y + (h - fs(11)) / 2, fs(11), true, act ? SKY : FAINT);
             right -= cw + d(6);
@@ -492,6 +493,10 @@ public final class ClientMenu {
 
         if (page == Page.SETTINGS) {
             drawSettingsPage(c, ix, ty, iw, y + h - ty - p + d(6));
+            return;
+        }
+        if (page == Page.CONFIGS) {
+            drawConfigsPage(c, ix, ty, iw, y + h - ty - p + d(6));
             return;
         }
         if (page == Page.ATMOSPHERE) {
@@ -1348,9 +1353,9 @@ public final class ClientMenu {
                     f -> { l.setScale((float) (HudLayout.MIN_SCALE + f * (HudLayout.MAX_SCALE - HudLayout.MIN_SCALE))); dirty.run(); });
             sliderRow(c, Tr.of("cobalmoon.editor.opacity"), Math.round(l.opacity * 100) + "%", (l.opacity - 0.1) / 0.9,
                     f -> { l.setOpacity((float) (0.1 + f * 0.9)); dirty.run(); });
-            if (m instanceof dev.cobalmoon.core.modules.AttackIndicator) {
+            if (m instanceof dev.cobalmoon.core.modules.AttackIndicator || m instanceof dev.cobalmoon.core.modules.ScoreboardModule) {
                 // its colours are its own settings below; here only where it sits
-                int lim = dev.cobalmoon.core.modules.AttackIndicator.OFFSET_LIMIT;
+                int lim = m instanceof dev.cobalmoon.core.modules.ScoreboardModule ? 400 : dev.cobalmoon.core.modules.AttackIndicator.OFFSET_LIMIT;
                 sliderRow(c, Tr.of("cobalmoon.attack.pos_x"), String.valueOf(l.offsetX), (l.offsetX + lim) / (2.0 * lim),
                         f -> { l.offsetX = (int) Math.round(f * 2 * lim) - lim; dirty.run(); });
                 sliderRow(c, Tr.of("cobalmoon.attack.pos_y"), String.valueOf(l.offsetY), (l.offsetY + lim) / (2.0 * lim),
@@ -1387,6 +1392,11 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.TargetRing tr) ringEditor(c, tr);
         if (m instanceof dev.cobalmoon.core.modules.HitColorModule hc) hitColorEditor(c, hc);
         if (m instanceof dev.cobalmoon.core.modules.FreeLook fl) freeLookEditor(c, fl);
+        if (m instanceof dev.cobalmoon.core.modules.ItemPhysics ip) itemPhysicsEditor(c, ip);
+        if (m instanceof dev.cobalmoon.core.modules.MotionBlur mb) motionBlurEditor(c, mb);
+        if (m instanceof dev.cobalmoon.core.modules.ScoreboardModule sb) scoreboardEditor(c, sb);
+        if (m instanceof dev.cobalmoon.core.modules.CritSounds cs) critSoundsEditor(c, cs);
+        if (m instanceof dev.cobalmoon.core.modules.Performance pf) performanceEditor(c, pf);
         if (m instanceof dev.cobalmoon.core.modules.Hitbox hb) hitboxEditor(c, hb);
         if (m instanceof dev.cobalmoon.core.modules.Saturation sat) saturationEditor(c, sat);
         if (m instanceof dev.cobalmoon.core.modules.DamageNumbers dn) damageEditor(c, dn);
@@ -1399,7 +1409,8 @@ public final class ClientMenu {
         if (!visible.isEmpty()) {
             section(c, Tr.of("cobalmoon.menu.options"));
             for (Setting<?> s : visible) settingRow(c, s, m);
-        } else if (els.isEmpty() && !(m instanceof ViewModel) && !(m instanceof dev.cobalmoon.core.modules.Saturation)) {
+        } else if (els.isEmpty() && !(m instanceof ViewModel) && !(m instanceof dev.cobalmoon.core.modules.Saturation)
+                && !(m instanceof dev.cobalmoon.core.modules.MotionBlur) && !(m instanceof dev.cobalmoon.core.modules.Performance)) {
             infoRow(c, Tr.of("cobalmoon.editor.no_settings"), FAINT);
         }
         cy += d(6);
@@ -1696,6 +1707,634 @@ public final class ClientMenu {
             c.fill(tx, cy - d(26), tx + 1, cy - d(18), 0x80A9C1FF);
         }
         buttonRow(c, Tr.of("cobalmoon.saturation.reset"), false, () -> { sat.setPercent(100); modules.markDirty(sat); });
+    }
+
+    // ---- Performance editor -------------------------------------------------------------------------
+
+    /** Profiles, each option with its value and what it does, undo, and other performance mods found. */
+    private void performanceEditor(GuiCanvas c, dev.cobalmoon.core.modules.Performance pf) {
+        for (String l : Glass.wrap(c, Tr.of("cobalmoon.perf.intro"), rw, fs(11), false, 8)) {
+            text(c, l, rx, cy, fs(11), false, MUTED);
+            cy += fs(11) + d(4);
+        }
+        cy += d(6);
+        section(c, Tr.of("cobalmoon.perf.profile"));
+        var profiles = dev.cobalmoon.core.modules.Performance.Profile.values();
+        int g = d(6), cw = (rw - g * (profiles.length - 1)) / profiles.length, ch = d(56);
+        for (int i = 0; i < profiles.length; i++) {
+            var p = profiles[i];
+            int x = rx + i * (cw + g);
+            boolean sel = pf.profile() == p, hov = hover(x, cy, cw, ch);
+            if (!measuring) {
+                RoundRect.fill(c, x, cy, cw, ch, d(10), sel ? 0x402D55E0 : hov ? 0x1EA9C1FF : 0x10A9C1FF);
+                RoundRect.ring(c, x, cy, cw, ch, d(10), sel ? COBALT_SOFT : BORDER);
+            }
+            String name = Tr.of("cobalmoon.perf.profile." + p.name().toLowerCase(Locale.ROOT));
+            text(c, Glass.ellipsize(c, name, cw - d(16), fs(13), true), x + d(10), cy + d(10), fs(13), true, sel ? TEXT : MUTED);
+            String sub = Tr.of("cobalmoon.perf.profile." + p.name().toLowerCase(Locale.ROOT) + ".sub");
+            text(c, Glass.ellipsize(c, sub, cw - d(16), fs(10), false), x + d(10), cy + d(14) + fs(13), fs(10), false, FAINT);
+            hit(x, cy, cw, ch, () -> { pf.chooseProfile(p); modules.markDirty(pf); });
+        }
+        cy += ch + d(10);
+
+        section(c, Tr.of("cobalmoon.perf.options"));
+        perfNumber(c, pf, "entity_distance", 128, "cobalmoon.perf.unit_blocks");
+        toggleRow(c, Tr.of("cobalmoon.perf.limit_players"), (Boolean) pf.setting("limit_players").get(),
+                () -> { var s = pf.setting("limit_players"); s.fromJson(!(Boolean) s.get()); modules.markDirty(pf); }, "perf.limit_players");
+        perfNumber(c, pf, "block_entity_distance", 128, "cobalmoon.perf.unit_blocks");
+        perfNumber(c, pf, "max_particles", 16000, "cobalmoon.perf.unit_particles");
+        perfToggle(c, pf, "no_weather");
+        perfToggle(c, pf, "hide_armor_stands");
+        cy += d(4);
+        buttonRow(c, Tr.of(pf.canUndo() ? "cobalmoon.perf.undo" : "cobalmoon.perf.undo_none"), false, () -> {
+            if (pf.canUndo()) { pf.undo(); modules.markDirty(pf); }
+        });
+
+        List<String> mods = dev.cobalmoon.core.modules.Performance.detectedMods();
+        section(c, Tr.of("cobalmoon.perf.mods"));
+        String modsText = mods.isEmpty() ? Tr.of("cobalmoon.perf.mods_none") : Tr.of("cobalmoon.perf.mods_found", String.join(", ", mods));
+        if (dev.cobalmoon.core.modules.Performance.blockEntitiesBaked()) modsText += " " + Tr.of("cobalmoon.perf.mods_ebe");
+        for (String l : Glass.wrap(c, modsText, rw, fs(11), false, 6)) {
+            text(c, l, rx, cy, fs(11), false, MUTED);
+            cy += fs(11) + d(4);
+        }
+        cy += d(6);
+    }
+
+    /** A number option: name and concrete value, what it does, a slider (0 = the game's own) and "Default". */
+    private void perfNumber(GuiCanvas c, dev.cobalmoon.core.modules.Performance pf, String key, double max, String unit) {
+        var s = (dev.cobalmoon.api.setting.NumberSetting) pf.setting(key);
+        double v = s.get();
+        String value = v <= 0 ? Tr.of("cobalmoon.perf.no_limit") : Tr.of(unit, Math.round(v));
+        sliderRow(c, Tr.of("cobalmoon.perf." + key), value, v / max, f -> {
+            double raw = f * max, step = s.step();
+            s.set(Math.round(raw / step) * step);
+            modules.markDirty(pf);
+        });
+        perfExplain(c, pf, key, v > 0);
+    }
+
+    private void perfToggle(GuiCanvas c, dev.cobalmoon.core.modules.Performance pf, String key) {
+        var s = pf.setting(key);
+        boolean on = (Boolean) s.get();
+        toggleRow(c, Tr.of("cobalmoon.perf." + key), on, () -> { s.fromJson(!on); modules.markDirty(pf); }, "perf." + key);
+        perfExplain(c, pf, key, on);
+    }
+
+    /** One line saying what an option does, and a "Default" link when it differs from the game's own. */
+    private void perfExplain(GuiCanvas c, dev.cobalmoon.core.modules.Performance pf, String key, boolean changed) {
+        String def = Tr.of("cobalmoon.perf.default");
+        int dw = changed ? c.uiWidth(def, fs(11), true) + d(18) : 0;
+        List<String> lines = Glass.wrap(c, Tr.of("cobalmoon.perf." + key + ".help"), rw - dw - d(8), fs(11), false, 8);
+        int top = cy;
+        for (String l : lines) {
+            text(c, l, rx, cy, fs(11), false, FAINT);
+            cy += fs(11) + d(4);
+        }
+        if (changed) {
+            int bh = fs(11) + d(10), bx = rx + rw - dw;
+            if (!measuring) Glass.button(c, bx, top - d(3), dw, bh, def, false, hover(bx, top - d(3), dw, bh), true, fs(11));
+            hit(bx, top - d(3), dw, bh, () -> { pf.defaultValue(key); modules.markDirty(pf); });
+            cy = Math.max(cy, top - d(3) + bh);
+        }
+        cy += d(8);
+    }
+
+    // ---- Crit Sounds editor -------------------------------------------------------------------------
+
+    private dev.cobalmoon.core.modules.CritSounds.Weapon critWeapon = dev.cobalmoon.core.modules.CritSounds.Weapon.SWORD;
+    private String critConfirmDelete, critStatus;
+    private boolean critStatusWarn;
+    private long critStatusAt;
+    private volatile boolean critPicking;
+
+    private void critSay(String key, boolean warn, Object... args) {
+        critStatus = Tr.of(key, args);
+        critStatusWarn = warn;
+        critStatusAt = System.currentTimeMillis();
+    }
+
+    /** Server notice, per-weapon tabs, the sound list (built-in and imported) with Test, import and delete. */
+    private void critSoundsEditor(GuiCanvas c, dev.cobalmoon.core.modules.CritSounds cs) {
+        var sounds = dev.cobalmoon.core.modules.CritSounds.sounds();
+        if (cs.serverSeemsSilent()) {
+            List<String> lines = Glass.wrap(c, Tr.of("cobalmoon.crit.silent"), rw - d(24), fs(12), false, 5);
+            int nh = d(12) * 2 + lines.size() * (fs(12) + d(4));
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, rw, nh, d(10), 0x26FFC86B);
+                RoundRect.ring(c, rx, cy, rw, nh, d(10), withAlpha(WARN, 0x66));
+            }
+            int ly = cy + d(12);
+            for (String l : lines) {
+                text(c, l, rx + d(12), ly, fs(12), false, WARN);
+                ly += fs(12) + d(4);
+            }
+            cy += nh + d(10);
+        }
+        section(c, Tr.of("cobalmoon.crit.sound"));
+        var weapons = dev.cobalmoon.core.modules.CritSounds.Weapon.values();
+        if (cs.perWeapon()) {
+            String[] names = new String[weapons.length];
+            for (int i = 0; i < weapons.length; i++) names[i] = Tr.of("cobalmoon.crit.weapon." + weapons[i].name().toLowerCase(Locale.ROOT));
+            cy = vmChips(c, names, critWeapon.ordinal(), i -> { critWeapon = weapons[i]; critConfirmDelete = null; });
+        }
+        var target = cs.perWeapon() ? cs.soundFor(critWeapon) : cs.mainSound();
+        String chosen = target.get();
+        // built-in sounds
+        List<String> choices = new ArrayList<>(), labels = new ArrayList<>();
+        for (var b : dev.cobalmoon.core.modules.CritSounds.Builtin.values()) {
+            choices.add("builtin:" + b.name());
+            labels.add(Tr.of("cobalmoon.crit.builtin." + b.name().toLowerCase(Locale.ROOT)));
+        }
+        if (sounds != null) {
+            for (String f : sounds.list()) {
+                choices.add("file:" + f);
+                labels.add("♪ " + f);
+            }
+        }
+        int rowH = d(32), g = d(6);
+        for (int i = 0; i < choices.size(); i++) {
+            String ch = choices.get(i);
+            boolean sel = ch.equals(chosen), hov = hover(rx, cy, rw, rowH);
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, rw, rowH, d(8), sel ? 0x402D55E0 : hov ? 0x1EA9C1FF : 0x10A9C1FF);
+                RoundRect.ring(c, rx, cy, rw, rowH, d(8), sel ? COBALT_SOFT : BORDER);
+            }
+            int tw = d(56);
+            text(c, Glass.ellipsize(c, labels.get(i), rw - tw - d(30), fs(12), sel), rx + d(12), cy + (rowH - fs(12)) / 2, fs(12), sel, sel ? TEXT : MUTED);
+            hit(rx, cy, rw - tw - d(8), rowH, () -> { target.set(ch); critConfirmDelete = null; modules.markDirty(cs); });
+            int bx = rx + rw - tw - d(4), by = cy + d(4);
+            if (!measuring) Glass.button(c, bx, by, tw, rowH - d(8), Tr.of("cobalmoon.crit.test"), sel, hover(bx, by, tw, rowH - d(8)), true, fs(11));
+            hit(bx, by, tw, rowH - d(8), () -> cs.playChoice(ch)); // same volume and pitch as in game
+            cy += rowH + g;
+        }
+        // import / delete
+        cy += d(4);
+        for (String l : Glass.wrap(c, Tr.of("cobalmoon.crit.formats"), rw, fs(11), false, 3)) {
+            text(c, l, rx, cy, fs(11), false, FAINT);
+            cy += fs(11) + d(4);
+        }
+        cy += d(4);
+        boolean isFile = chosen.startsWith("file:");
+        int half = (rw - g) / 2, bh = d(34);
+        if (!measuring) {
+            Glass.button(c, rx, cy, isFile ? half : rw, bh, Tr.of(critPicking ? "cobalmoon.crit.picking" : "cobalmoon.crit.import"), false,
+                    hover(rx, cy, isFile ? half : rw, bh), !critPicking, fs(12));
+            if (isFile) Glass.button(c, rx + half + g, cy, rw - half - g, bh, Tr.of("cobalmoon.crit.delete"), false, hover(rx + half + g, cy, rw - half - g, bh), true, fs(12));
+        }
+        hit(rx, cy, isFile ? half : rw, bh, () -> critImport(cs, target));
+        if (isFile) hit(rx + half + g, cy, rw - half - g, bh, () -> critConfirmDelete = chosen);
+        cy += bh + d(8);
+        buttonRow(c, Tr.of("cobalmoon.crit.open_folder"), false, () -> {
+            try {
+                java.nio.file.Files.createDirectories(sounds.folder());
+                dev.cobalmoon.core.compat.Platform.openFolder(sounds.folder());
+            } catch (java.io.IOException | RuntimeException e) {
+                critSay("cobalmoon.crit.error", true, e.getMessage());
+            }
+        });
+        if (chosen.equals(critConfirmDelete)) {
+            String name = chosen.substring(5);
+            text(c, Glass.ellipsize(c, Tr.of("cobalmoon.crit.confirm_delete", name), rw, fs(12), false), rx, cy, fs(12), false, WARN);
+            cy += fs(12) + d(8);
+            if (!measuring) {
+                Glass.button(c, rx, cy, half, bh, Tr.of("cobalmoon.cfg.delete_yes"), false, hover(rx, cy, half, bh), true, fs(12));
+                Glass.button(c, rx + half + g, cy, rw - half - g, bh, Tr.of("cobalmoon.cfg.cancel"), true, hover(rx + half + g, cy, rw - half - g, bh), true, fs(12));
+            }
+            hit(rx, cy, half, bh, () -> {
+                try {
+                    sounds.delete(name);
+                    // anything that used it goes back to the default sound
+                    for (var w : weapons) if (cs.soundFor(w).get().equals(chosen)) cs.soundFor(w).set("builtin:CRIT");
+                    if (cs.mainSound().get().equals(chosen)) cs.mainSound().set("builtin:CRIT");
+                    modules.markDirty(cs);
+                    critSay("cobalmoon.crit.deleted", false, name);
+                } catch (java.io.IOException e) {
+                    critSay("cobalmoon.crit.error", true, e.getMessage());
+                }
+                critConfirmDelete = null;
+                soundPositive = false;
+            });
+            hit(rx + half + g, cy, rw - half - g, bh, () -> critConfirmDelete = null);
+            cy += bh + d(8);
+        }
+        if (critStatus != null && System.currentTimeMillis() - critStatusAt < 6000) {
+            for (String l : Glass.wrap(c, critStatus, rw, fs(12), false, 3)) {
+                text(c, l, rx, cy, fs(12), false, critStatusWarn ? WARN : OK);
+                cy += fs(12) + d(4);
+            }
+            cy += d(4);
+        }
+    }
+
+    /** Opens the system's file picker (off the game thread), checks the file and copies it into Cobalmoon's sounds. */
+    private void critImport(dev.cobalmoon.core.modules.CritSounds cs, dev.cobalmoon.api.setting.StringSetting target) {
+        if (critPicking) return;
+        var sounds = dev.cobalmoon.core.modules.CritSounds.sounds();
+        if (sounds == null) return;
+        critPicking = true;
+        dev.cobalmoon.core.compat.Platform.pickAudioFile(Tr.of("cobalmoon.crit.import"), Tr.of("cobalmoon.crit.filter"), picked -> {
+            critPicking = false;
+            if (picked == null) return; // cancelled
+            try {
+                String name = sounds.importFile(java.nio.file.Path.of(picked));
+                target.set("file:" + name);
+                modules.markDirty(cs);
+                critSay("cobalmoon.crit.imported", false, name);
+            } catch (java.io.IOException | RuntimeException e) {
+                critSay("cobalmoon.crit.error", true, e.getMessage());
+            }
+        });
+    }
+
+    // ---- Configs page --------------------------------------------------------------------------------
+
+    private String cfgSelected, cfgConfirmDelete, cfgStatus;
+    private boolean cfgStatusWarn, numText;
+    private long cfgStatusAt;
+    private dev.cobalmoon.core.configs.Configs.Preview cfgImport;
+
+    private void cfgSay(String key, boolean warn, Object... args) {
+        cfgStatus = Tr.of(key, args);
+        cfgStatusWarn = warn;
+        cfgStatusAt = System.currentTimeMillis();
+    }
+
+    /** Runs a config action, reporting a failure instead of throwing out of the menu. */
+    private void cfgDo(String okKey, IoAction a) {
+        try {
+            a.run();
+            if (okKey != null) cfgSay(okKey, false);
+        } catch (java.io.IOException | RuntimeException e) {
+            CobalmoonClient.LOG.warn("Config action failed", e);
+            cfgSay("cobalmoon.cfg.error", true, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        }
+    }
+
+    private interface IoAction { void run() throws java.io.IOException; }
+
+    /** A text field for a config's name (Enter saves, Esc cancels). */
+    private void cfgNameField(int x, int y, int w, int h, String key, String current, java.util.function.Consumer<String> save) {
+        hit(x, y, w, h, () -> {
+            commitNumber();
+            numKey = key;
+            numText = true;
+            numBuf.setLength(0);
+            numBuf.append(current);
+            numRawCommit = save;
+            searchFocused = false;
+            textFocus = null;
+        });
+    }
+
+    private void drawConfigsPage(GuiCanvas c, int x, int y, int w, int h) {
+        var cfgs = CobalmoonClient.configs();
+        if (cfgs == null) return;
+        int bh = d(34);
+        // where these configs belong, and the two page-wide actions
+        String where = Tr.of("cobalmoon.cfg.where", cfgs.mcVersion(), cfgs.loader());
+        text(c, Glass.ellipsize(c, where, w / 2, fs(12), false), x, y + (bh - fs(12)) / 2, fs(12), false, MUTED);
+        String nNew = Tr.of("cobalmoon.cfg.new"), nPaste = Tr.of("cobalmoon.cfg.paste");
+        int w1 = c.uiWidth(nNew, fs(12), true) + d(30), w2 = c.uiWidth(nPaste, fs(12), true) + d(30);
+        int bx2 = x + w - w2, bx1 = bx2 - d(8) - w1;
+        Glass.button(c, bx1, y, w1, bh, nNew, true, hover(bx1, y, w1, bh), true, fs(12));
+        hit(bx1, y, w1, bh, () -> cfgDo(null, () -> {
+            var e = cfgs.create(Tr.of("cobalmoon.cfg.default_name", cfgs.list().size() + 1));
+            cfgSelected = e.id();
+            cfgSay("cobalmoon.cfg.created", false, e.name());
+        }));
+        Glass.button(c, bx2, y, w2, bh, nPaste, false, hover(bx2, y, w2, bh), true, fs(12));
+        hit(bx2, y, w2, bh, () -> {
+            try {
+                cfgImport = cfgs.preview(Minecraft.getInstance().keyboardHandler.getClipboard());
+                cfgConfirmDelete = null;
+            } catch (IllegalArgumentException e) {
+                cfgImport = null;
+                cfgSay("cobalmoon.cfg.bad_code", true, e.getMessage());
+            }
+        });
+        y += bh + d(10);
+        h -= bh + d(10);
+        if (cfgStatus != null && System.currentTimeMillis() - cfgStatusAt < 6000) {
+            text(c, Glass.ellipsize(c, cfgStatus, w, fs(12), false), x, y, fs(12), false, cfgStatusWarn ? WARN : OK);
+            y += fs(12) + d(10);
+            h -= fs(12) + d(10);
+        }
+
+        float off = beginScroll(c, "configs", x - d(4), y, w + d(8), h);
+        rx = x;
+        rw = w;
+        cy = y - Math.round(off);
+        int start = cy;
+        if (cfgImport != null) cfgImportCard(c, cfgs);
+        var list = cfgs.list();
+        if (list.isEmpty()) {
+            for (String l : Glass.wrap(c, Tr.of("cobalmoon.cfg.empty"), rw, fs(13), false, 4)) {
+                text(c, l, rx, cy, fs(13), false, MUTED);
+                cy += fs(13) + d(5);
+            }
+        }
+        String active = cfgs.activeId();
+        boolean changes = cfgs.activeHasChanges();
+        for (var e : list) cfgCard(c, cfgs, e, e.id().equals(active), changes);
+        cy += d(6);
+        endScroll(c, "configs", cy - start, y, h, x + w + d(2));
+    }
+
+    private void cfgCard(GuiCanvas c, dev.cobalmoon.core.configs.Configs cfgs, dev.cobalmoon.core.configs.Configs.Entry e,
+                         boolean active, boolean changes) {
+        boolean sel = e.id().equals(cfgSelected);
+        int pad = d(14), lineH = fs(15) + d(6) + fs(11);
+        int actionsH = sel ? d(34) + d(10) : 0;
+        int confirmH = sel && e.id().equals(cfgConfirmDelete) ? d(34) + fs(12) + d(14) : 0;
+        int h = pad * 2 + lineH + actionsH + confirmH;
+        boolean hov = hover(rx, cy, rw, h);
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, h, d(12), sel ? 0x332D55E0 : hov ? 0x1EA9C1FF : 0x12A9C1FF);
+            RoundRect.ring(c, rx, cy, rw, h, d(12), active ? withAlpha(OK, 0xA0) : sel ? BORDER_STRONG : BORDER);
+        }
+        if (!sel) hit(rx, cy, rw, h, () -> { cfgSelected = e.id(); cfgConfirmDelete = null; });
+        int x = rx + pad, y = cy + pad;
+        // chips on the right: active, unsaved changes, other version
+        int chipX = rx + rw - pad;
+        List<String[]> chips = new ArrayList<>();
+        if (active) chips.add(new String[]{Tr.of("cobalmoon.cfg.active"), "ok"});
+        if (active && changes) chips.add(new String[]{Tr.of("cobalmoon.cfg.unsaved"), "warn"});
+        if (!e.mc().equals(cfgs.mcVersion()) || !e.loader().equalsIgnoreCase(cfgs.loader())) chips.add(new String[]{Tr.of("cobalmoon.cfg.other_version"), "warn"});
+        int chH = d(22);
+        for (String[] ch : chips) {
+            int cw = c.uiWidth(ch[0], fs(10), true) + d(18);
+            chipX -= cw;
+            if (!measuring) {
+                int col = ch[1].equals("ok") ? OK : WARN;
+                RoundRect.fill(c, chipX, y, cw, chH, chH / 2, withAlpha(col, 0x30));
+                RoundRect.ring(c, chipX, y, cw, chH, chH / 2, withAlpha(col, 0x90));
+                c.uiText(ch[0], chipX + d(9), y + (chH - fs(10)) / 2, fs(10), true, col);
+            }
+            chipX -= d(6);
+        }
+        String key = "cfg.rename." + e.id();
+        boolean renaming = key.equals(numKey);
+        int nameW = chipX - x - d(8);
+        if (renaming) {
+            if (!measuring) {
+                RoundRect.fill(c, x - d(6), y - d(4), nameW, fs(15) + d(8), d(7), FIELD);
+                RoundRect.ring(c, x - d(6), y - d(4), nameW, fs(15) + d(8), d(7), COBALT_SOFT);
+            }
+            String shown = numBuf + ((System.currentTimeMillis() / 530) % 2 == 0 ? "|" : "");
+            text(c, Glass.ellipsize(c, shown, nameW - d(8), fs(15), true), x, y, fs(15), true, TEXT);
+        } else {
+            text(c, Glass.ellipsize(c, e.name(), nameW, fs(15), true), x, y, fs(15), true, TEXT);
+        }
+        String meta = Tr.of("cobalmoon.cfg.saved", dev.cobalmoon.core.configs.Configs.date(e.saved(), Locale.getDefault()))
+                + "  ·  " + Tr.of("cobalmoon.cfg.version", e.mc(), e.loader())
+                + "  ·  " + Tr.of("cobalmoon.cfg.modules", e.modules().size());
+        text(c, Glass.ellipsize(c, meta, rw - pad * 2, fs(11), false), x, y + fs(15) + d(6), fs(11), false, FAINT);
+        if (sel) {
+            int ay = y + lineH + d(10), ah = d(34), g = d(6);
+            String[] labels = {Tr.of("cobalmoon.cfg.apply"), Tr.of("cobalmoon.cfg.save"), Tr.of("cobalmoon.cfg.rename"),
+                    Tr.of("cobalmoon.cfg.duplicate"), Tr.of("cobalmoon.cfg.export"), Tr.of("cobalmoon.cfg.delete")};
+            int bw = (rw - pad * 2 - g * (labels.length - 1)) / labels.length;
+            for (int i = 0; i < labels.length; i++) {
+                int bx = x + i * (bw + g);
+                boolean primary = i == 0;
+                if (!measuring) Glass.button(c, bx, ay, bw, ah, Glass.ellipsize(c, labels[i], bw - d(8), fs(11), true), primary, hover(bx, ay, bw, ah), true, fs(11));
+                int idx = i;
+                hit(bx, ay, bw, ah, () -> {
+                    switch (idx) {
+                        case 0 -> cfgDo(null, () -> { cfgs.apply(e.id()); cfgSay("cobalmoon.cfg.applied", false, e.name()); });
+                        case 1 -> cfgDo(null, () -> { cfgs.saveCurrent(e.id()); cfgSay("cobalmoon.cfg.saved_now", false, e.name()); });
+                        case 2 -> { }
+                        case 3 -> cfgDo(null, () -> { var copy = cfgs.duplicate(e.id(), Tr.of("cobalmoon.cfg.copy")); cfgSelected = copy.id(); cfgSay("cobalmoon.cfg.duplicated", false, copy.name()); });
+                        case 4 -> cfgDo(null, () -> { Minecraft.getInstance().keyboardHandler.setClipboard(cfgs.export(e.id())); cfgSay("cobalmoon.cfg.exported", false, e.name()); });
+                        case 5 -> cfgConfirmDelete = e.id();
+                        default -> { }
+                    }
+                });
+                if (i == 2) {
+                    cfgNameField(bx, ay, bw, ah, key, e.name(), name -> cfgDo(null, () -> { cfgs.rename(e.id(), name); cfgSay("cobalmoon.cfg.renamed", false, name); }));
+                }
+            }
+            if (e.id().equals(cfgConfirmDelete)) {
+                int qy = ay + ah + d(10);
+                text(c, Glass.ellipsize(c, Tr.of("cobalmoon.cfg.confirm_delete", e.name()), rw - pad * 2, fs(12), false), x, qy, fs(12), false, WARN);
+                int by = qy + fs(12) + d(8), half = (rw - pad * 2 - g) / 2;
+                if (!measuring) {
+                    Glass.button(c, x, by, half, ah, Tr.of("cobalmoon.cfg.delete_yes"), false, hover(x, by, half, ah), true, fs(12));
+                    Glass.button(c, x + half + g, by, half, ah, Tr.of("cobalmoon.cfg.cancel"), true, hover(x + half + g, by, half, ah), true, fs(12));
+                }
+                hit(x, by, half, ah, () -> cfgDo(null, () -> { cfgs.delete(e.id()); cfgConfirmDelete = null; cfgSelected = null; cfgSay("cobalmoon.cfg.deleted", false, e.name()); soundPositive = false; }));
+                hit(x + half + g, by, half, ah, () -> cfgConfirmDelete = null);
+            }
+        }
+        cy += h + d(8);
+    }
+
+    /** What a pasted code would do, before anything changes: then save it as a new config, or cancel. */
+    private void cfgImportCard(GuiCanvas c, dev.cobalmoon.core.configs.Configs cfgs) {
+        var p = cfgImport;
+        int pad = d(14);
+        List<String> lines = new ArrayList<>();
+        lines.add(Tr.of("cobalmoon.cfg.import_what", p.modules().size()));
+        if (p.otherVersion()) lines.add(Tr.of("cobalmoon.cfg.import_version", p.mc(), p.loader(), cfgs.mcVersion(), cfgs.loader()));
+        if (!p.unknownModules().isEmpty()) lines.add(Tr.of("cobalmoon.cfg.import_unknown", String.join(", ", p.unknownModules())));
+        if (p.unknownSettings() > 0) lines.add(Tr.of("cobalmoon.cfg.import_unknown_settings", p.unknownSettings()));
+        if (p.defaultedSettings() > 0) lines.add(Tr.of("cobalmoon.cfg.import_defaults", p.defaultedSettings()));
+        lines.add(Tr.of("cobalmoon.cfg.import_safe"));
+        List<String> wrapped = new ArrayList<>();
+        for (String l : lines) wrapped.addAll(Glass.wrap(c, l, rw - pad * 2, fs(12), false, 4));
+        int h = pad * 2 + fs(15) + d(10) + wrapped.size() * (fs(12) + d(5)) + d(10) + d(34);
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, h, d(12), 0x332D55E0);
+            RoundRect.ring(c, rx, cy, rw, h, d(12), withAlpha(COBALT, 0xC0));
+        }
+        int x = rx + pad, y = cy + pad;
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.cfg.import_title", p.name()), rw - pad * 2, fs(15), true), x, y, fs(15), true, TEXT);
+        y += fs(15) + d(10);
+        for (String l : wrapped) {
+            boolean warn = p.otherVersion() && l.equals(wrapped.get(Math.min(1, wrapped.size() - 1)));
+            text(c, l, x, y, fs(12), false, warn ? WARN : MUTED);
+            y += fs(12) + d(5);
+        }
+        y += d(10);
+        int half = (rw - pad * 2 - d(6)) / 2, ah = d(34);
+        if (!measuring) {
+            Glass.button(c, x, y, half, ah, Tr.of("cobalmoon.cfg.import_save"), true, hover(x, y, half, ah), true, fs(12));
+            Glass.button(c, x + half + d(6), y, half, ah, Tr.of("cobalmoon.cfg.cancel"), false, hover(x + half + d(6), y, half, ah), true, fs(12));
+        }
+        hit(x, y, half, ah, () -> cfgDo(null, () -> {
+            var e = cfgs.importAsNew(p);
+            cfgImport = null;
+            cfgSelected = e.id();
+            cfgSay("cobalmoon.cfg.imported", false, e.name());
+        }));
+        hit(x + half + d(6), y, half, ah, () -> cfgImport = null);
+        cy += h + d(10);
+    }
+
+    // ---- Scoreboard editor --------------------------------------------------------------------------
+
+    private int sbDragX, sbDragY, sbStartX, sbStartY;
+
+    /** A small screen to drag the scoreboard around, then the colours (custom ones only when switched on). */
+    private void scoreboardEditor(GuiCanvas c, dev.cobalmoon.core.modules.ScoreboardModule sb) {
+        section(c, Tr.of("cobalmoon.sb.position"));
+        var el = sb.hudElements().get(0);
+        HudLayout l = el.layout();
+        int sw = Math.max(1, c.screenWidth()), sh = Math.max(1, c.screenHeight());
+        int boxW = rw, boxH = Math.min(d(200), Math.round(rw * sh / (float) sw));
+        if (boxH < Math.round(rw * sh / (float) sw)) boxW = Math.round(boxH * sw / (float) sh);
+        int bx = rx + (rw - boxW) / 2, by = cy;
+        float f = boxW / (float) sw;
+        if (!measuring) {
+            RoundRect.fill(c, bx, by, boxW, boxH, d(8), 0xE6070C1C);
+            c.fill(bx + boxW / 2, by + d(6), bx + boxW / 2 + 1, by + boxH - d(6), 0x14A9C1FF);
+            c.fill(bx + d(6), by + boxH / 2, bx + boxW - d(6), by + boxH / 2 + 1, 0x14A9C1FF);
+            c.clip(bx + 1, by + 1, bx + boxW - 1, by + boxH - 1);
+            c.push(bx, by, f);
+            try {
+                HudRenderer.render(el, c, true, t -> CobalmoonClient.LOG.warn("Scoreboard preview failed", t));
+            } finally {
+                c.pop();
+                c.endClip();
+            }
+            Bounds b = HudRenderer.bounds(el, c, true);
+            RoundRect.ring(c, bx + Math.round(b.x() * f) - 1, by + Math.round(b.y() * f) - 1,
+                    Math.round(b.w() * f) + 2, Math.round(b.h() * f) + 2, d(4), withAlpha(COBALT, 0xA0));
+            RoundRect.ring(c, bx, by, boxW, boxH, d(8), BORDER_STRONG);
+        }
+        paintArea(bx, by, boxW, boxH, new Paint() {
+            @Override public void down(double x, double y, boolean erase) {
+                sbDragX = (int) x;
+                sbDragY = (int) y;
+                sbStartX = l.offsetX;
+                sbStartY = l.offsetY;
+            }
+
+            @Override public void drag(double x, double y) {
+                // screen movement, in GUI units, turned into the anchor's offset direction
+                int dx = Math.round((float) ((x - sbDragX) / f)), dy = Math.round((float) ((y - sbDragY) / f));
+                int dirX = l.anchor == dev.cobalmoon.api.hud.Anchor.TOP_RIGHT || l.anchor == dev.cobalmoon.api.hud.Anchor.CENTER_RIGHT
+                        || l.anchor == dev.cobalmoon.api.hud.Anchor.BOTTOM_RIGHT ? -1 : 1;
+                int dirY = l.anchor == dev.cobalmoon.api.hud.Anchor.BOTTOM_LEFT || l.anchor == dev.cobalmoon.api.hud.Anchor.BOTTOM_CENTER
+                        || l.anchor == dev.cobalmoon.api.hud.Anchor.BOTTOM_RIGHT ? -1 : 1;
+                l.offsetX = sbStartX + dirX * dx;
+                l.offsetY = sbStartY + dirY * dy;
+            }
+
+            @Override public void up() { modules.markDirty(sb); }
+        });
+        cy += boxH + d(6);
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.sb.drag_hint"), rw, fs(11), false), rx, cy, fs(11), false, FAINT);
+        cy += fs(11) + d(8);
+        if (sb.background()) {
+            section(c, Tr.of("cobalmoon.sb.background_color"));
+            paletteRow(c, sb.backgroundColorSetting(), "sb.bg.hex");
+        }
+        if (sb.customAccent()) {
+            section(c, Tr.of("cobalmoon.sb.accent"));
+            paletteRow(c, sb.accentSetting(), "sb.accent.hex");
+        }
+        if (sb.customText()) {
+            section(c, Tr.of("cobalmoon.sb.text_color"));
+            paletteRow(c, sb.textColorSetting(), "sb.text.hex");
+        }
+    }
+
+    // ---- Motion Blur editor -------------------------------------------------------------------------
+
+    /** Notice with shader packs, a moving preview of the trail, the strength (slider and number) and reset. */
+    private void motionBlurEditor(GuiCanvas c, dev.cobalmoon.core.modules.MotionBlur mb) {
+        if (dev.cobalmoon.core.modules.MotionBlur.blockedByShaders()) {
+            List<String> lines = Glass.wrap(c, Tr.of("cobalmoon.blur.shaders"), rw - d(24), fs(12), false, 5);
+            int nh = d(12) * 2 + lines.size() * (fs(12) + d(4));
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, rw, nh, d(10), 0x26FFC86B);
+                RoundRect.ring(c, rx, cy, rw, nh, d(10), withAlpha(WARN, 0x66));
+            }
+            int ly = cy + d(12);
+            for (String l : lines) {
+                text(c, l, rx + d(12), ly, fs(12), false, WARN);
+                ly += fs(12) + d(4);
+            }
+            cy += nh + d(10);
+        }
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(90);
+        if (!measuring) motionBlurPreview(c, rx, cy, rw, bh, mb);
+        cy += bh + d(8);
+        double s = mb.isEnabled() ? mb.percent() / 100.0 : 0;
+        String what = Tr.of("cobalmoon.blur.level." + mb.describe());
+        String desc = s <= 0 ? Tr.of("cobalmoon.blur.desc_off")
+                : Tr.of("cobalmoon.blur.desc", what, Math.round(dev.cobalmoon.core.modules.MotionBlur.trailMs(s)));
+        for (String l : Glass.wrap(c, desc, rw, fs(11), false, 3)) {
+            text(c, l, rx, cy, fs(11), false, MUTED);
+            cy += fs(11) + d(4);
+        }
+        cy += d(6);
+        section(c, Tr.of("cobalmoon.blur.strength"));
+        numRow(c, null, Tr.of("cobalmoon.blur.strength_pct"), (float) mb.percent(), 0f, 100f, 100f, 1f, 0,
+                v -> { mb.setPercent(v); modules.markDirty(mb); }, "blur.strength");
+        buttonRow(c, Tr.of("cobalmoon.blur.reset"), false, () -> { mb.setPercent(35); modules.markDirty(mb); });
+    }
+
+    /** A bright block sweeping across, with the trail the chosen strength leaves at 60 frames a second. */
+    private void motionBlurPreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.MotionBlur mb) {
+        RoundRect.gradient(c, x, y, w, h, d(10), 0xE6142046, 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        int bs = d(26), travel = w - bs - d(32);
+        double strength = mb.isEnabled() ? mb.percent() / 100.0 : 0;
+        float keep = dev.cobalmoon.core.modules.MotionBlur.keep(strength, 1 / 60.0);
+        long ms = System.currentTimeMillis();
+        c.clip(x + 1, y + 1, x + w - 1, y + h - 1);
+        // older frames first, each faded by how much of it is still kept
+        int ghosts = keep <= 0 ? 0 : Math.min(40, (int) Math.ceil(Math.log(0.02) / Math.log(keep)));
+        for (int i = ghosts; i >= 0; i--) {
+            double t = ((ms - i * 1000.0 / 60) % 1600) / 1600.0;
+            double pos = 0.5 - 0.5 * Math.cos(t * Math.PI * 2); // back and forth
+            float a = i == 0 ? 1f : (float) (Math.pow(keep, i) * (1 - keep));
+            int alpha = Math.round(Math.max(0f, Math.min(1f, i == 0 ? 1f : a * 1.6f)) * 255);
+            if (alpha <= 3) continue;
+            int bx = x + d(16) + (int) Math.round(pos * travel), by = y + (h - bs) / 2;
+            RoundRect.fill(c, bx, by, bs, bs, d(6), (alpha << 24) | 0x9DB6FF);
+        }
+        c.endClip();
+    }
+
+    // ---- Item Physics editor ------------------------------------------------------------------------
+
+    private net.minecraft.world.item.ItemStack itemPhysicsSample;
+
+    /** A side view: an item drops (spinning at the chosen speed), lands, settles and rests, then again. */
+    private void itemPhysicsEditor(GuiCanvas c, dev.cobalmoon.core.modules.ItemPhysics ip) {
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(150);
+        if (!measuring) itemPhysicsPreview(c, rx, cy, rw, bh, ip);
+        cy += bh + d(10);
+    }
+
+    private void itemPhysicsPreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.ItemPhysics ip) {
+        RoundRect.gradient(c, x, y, w, h, d(10), 0xE6142046, 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        int ground = y + h - d(28);
+        c.fill(x + d(12), ground, x + w - d(12), ground + Math.max(1, d(2)), 0x8052E0D0);
+        if (itemPhysicsSample == null) itemPhysicsSample = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD);
+        var p = ip.previewPose(System.currentTimeMillis());
+        int size = d(44);
+        float cx = x + w / 2f, top = y + d(16) + size / 2f, rest = ground - size * 0.18f;
+        float iy = top + (rest - top) * p.drop();
+        if (c.canDrawTextures()) {
+            c.pushRotated(cx, iy, size / 16f, p.angle());
+            try {
+                c.item(itemPhysicsSample, -8, -8);
+            } finally {
+                c.pop();
+            }
+        }
+        String label = Tr.of(p.drop() < 1f ? "cobalmoon.itemphys.preview_air" : "cobalmoon.itemphys.preview_ground");
+        if (!ip.isEnabled()) label = Tr.of("cobalmoon.menu.preview_off");
+        int lw = Math.min(w - d(20), c.uiWidth(label, fs(11), false));
+        c.uiText(Glass.ellipsize(c, label, w - d(20), fs(11), false), x + (w - lw) / 2, ground + d(8), fs(11), false, MUTED);
     }
 
     // ---- FreeLook editor ----------------------------------------------------------------------------
@@ -2314,12 +2953,13 @@ public final class ClientMenu {
 
     private void commitNumber() {
         if (numKey == null) return;
-        String s = numBuf.toString().replace(',', '.').trim();
         var commit = numCommit;
         var raw = numRawCommit;
+        String s = raw != null ? numBuf.toString().trim() : numBuf.toString().replace(',', '.').trim();
         numKey = null;
         numCommit = null;
         numRawCommit = null;
+        numText = false;
         if (raw != null) {
             raw.accept(s);
             return;
@@ -2964,7 +3604,7 @@ public final class ClientMenu {
         }
         if (numKey != null) {
             if (key == KEY_RETURN) commitNumber();
-            else if (key == KEY_ESCAPE) { numKey = null; numCommit = null; }
+            else if (key == KEY_ESCAPE) { numKey = null; numCommit = null; numRawCommit = null; numText = false; }
             else if (key == KEY_BACKSPACE && !numBuf.isEmpty()) numBuf.setLength(numBuf.length() - 1);
             return true;
         }
@@ -3021,7 +3661,9 @@ public final class ClientMenu {
         if (s.isEmpty() || s.chars().anyMatch(ch -> ch < 32 || ch == 127)) return false;
         if (numKey != null) {
             for (char ch : s.toCharArray()) {
-                if (numRawCommit != null) { // hex colour: 0-9, a-f and a leading #
+                if (numRawCommit != null && numText) { // a name: any printable text
+                    if (numBuf.length() < 32) numBuf.append(ch);
+                } else if (numRawCommit != null) { // hex colour: 0-9, a-f and a leading #
                     boolean hex = Character.digit(ch, 16) >= 0 || (ch == '#' && numBuf.isEmpty());
                     if (hex && numBuf.length() < 7) numBuf.append(Character.toUpperCase(ch));
                 } else if ((Character.isDigit(ch) || ch == '.' || ch == ',' || (ch == '-' && numBuf.isEmpty())) && numBuf.length() < 10) {
@@ -3119,6 +3761,14 @@ public final class ClientMenu {
                     int ox = x + k * (s / 2) - (k == 0 ? 0 : 1);
                     diag(c, ox, y + 1, h, 1, tt, col);
                     diag(c, ox, y + s - tt - 1, h, -1, tt, col);
+                }
+            }
+            case CONFIGS -> {
+                // three stacked cards
+                int tt = Math.max(2, t + 1), w = s - 2, hh = Math.max(3, s / 4);
+                for (int k = 0; k < 3; k++) {
+                    int yy = y + 1 + k * (hh + Math.max(1, s / 10));
+                    stroke(c, x + 1 + k, yy, w - 2 * k, hh, Math.max(1, hh / 3), tt, col);
                 }
             }
             case SETTINGS -> {

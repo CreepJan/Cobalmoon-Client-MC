@@ -55,6 +55,15 @@ public final class TargetHud extends Module {
     final BooleanSetting accentBar = setting(new BooleanSetting("accent_bar", "cobalmoon.thud.accent_bar", true));
     final NumberSetting radius = setting(new NumberSetting("radius", "cobalmoon.thud.radius", 6, 0, 12, 1));
     final BooleanSetting animate = setting(new BooleanSetting("animate", "cobalmoon.thud.animate", true));
+    // Larp Mode: what the preview card shows (the HUD editor and the panel only; in game it is always the real target)
+    final BooleanSetting larp = setting(new BooleanSetting("larp", "cobalmoon.larp.thud", false));
+    final dev.cobalmoon.api.setting.StringSetting sampleName = setting(new dev.cobalmoon.api.setting.StringSetting("sample_name", "cobalmoon.larp.sample_name", "", 16));
+    final NumberSetting sampleHealth = setting(new NumberSetting("sample_health", "cobalmoon.larp.sample_health", 15.5, 0, 40, 0.5));
+    final NumberSetting sampleMax = setting(new NumberSetting("sample_max", "cobalmoon.larp.sample_max", 20, 1, 40, 1));
+    final BooleanSetting sampleHealthHidden = setting(new BooleanSetting("sample_health_hidden", "cobalmoon.larp.sample_health_hidden", false));
+    final BooleanSetting sampleArmor = setting(new BooleanSetting("sample_armor", "cobalmoon.larp.sample_armor", true));
+    final NumberSetting sampleDistance = setting(new NumberSetting("sample_distance", "cobalmoon.larp.sample_distance", 3.2, 0, 10, 0.1));
+    final NumberSetting samplePing = setting(new NumberSetting("sample_ping", "cobalmoon.larp.sample_ping", 42, 0, 500, 1));
 
     /**
      * What the card shows. {@code health} is NaN when it is not available; {@code ping} is -1 when unknown (and for
@@ -71,6 +80,10 @@ public final class TargetHud extends Module {
     public TargetHud() {
         super("target_hud", "cobalmoon.module.target_hud", "cobalmoon.module.target_hud.desc", Category.HUD);
         setting(new InfoSetting("data", () -> Tr.of("cobalmoon.thud.data")));
+        for (var s : java.util.List.of(sampleName, sampleHealth, sampleMax, sampleHealthHidden, sampleArmor, sampleDistance, samplePing)) {
+            s.setHidden(!larp.get());
+            larp.onChange(v -> s.setHidden(!v));
+        }
         HudLayout l = new HudLayout(Anchor.CENTER, 74, 22);
         l.background = false;
         hud(new Card(l));
@@ -140,12 +153,22 @@ public final class TargetHud extends Module {
         return new Snapshot(p.getUUID(), p.getDisplayName().getString(), player, icon, health, p.getMaxHealth(), armor, me.distanceTo(p), ping);
     }
 
-    /** Sample data for the HUD editor and the panel: your own head and name. */
-    static Snapshot sample() {
+    /**
+     * Sample data for the HUD editor and the panel (never for a real target): your own head and name, or, with
+     * Larp Mode, the sample you set up to shape the card without aiming at anyone.
+     */
+    Snapshot sample() {
         Minecraft mc = Minecraft.getInstance();
         UUID id = mc.player != null ? mc.player.getUUID() : new UUID(0, 0);
         String name = mc.player != null ? mc.player.getName().getString() : "Steve";
-        return new Snapshot(id, name, true, ItemStack.EMPTY, 15.5f, 20f, List.of(), 3.2, 42);
+        if (!larp.get()) return new Snapshot(id, name, true, ItemStack.EMPTY, 15.5f, 20f, List.of(), 3.2, 42);
+        if (!sampleName.get().isBlank()) name = sampleName.get().trim();
+        float max = sampleMax.get().floatValue();
+        float health = sampleHealthHidden.get() ? Float.NaN : Math.min(max, sampleHealth.get().floatValue());
+        List<ItemStack> armor = !sampleArmor.get() ? List.of() : List.of(
+                new ItemStack(net.minecraft.world.item.Items.DIAMOND_HELMET), new ItemStack(net.minecraft.world.item.Items.DIAMOND_CHESTPLATE),
+                new ItemStack(net.minecraft.world.item.Items.DIAMOND_LEGGINGS), new ItemStack(net.minecraft.world.item.Items.DIAMOND_BOOTS));
+        return new Snapshot(id, name, true, ItemStack.EMPTY, health, max, armor, sampleDistance.get(), samplePing.intValue());
     }
 
     /** 0..1: how far the card has appeared (quick fade and grow in, fade out). */
