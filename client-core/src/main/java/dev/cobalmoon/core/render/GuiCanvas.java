@@ -34,6 +34,9 @@ public interface GuiCanvas extends HudCanvas {
     /** Draws an item icon (16×16) at (x, y), like the hotbar does. */
     void item(net.minecraft.world.item.ItemStack stack, int x, int y);
 
+    /** An item icon with its count (or {@code countText} when given) and durability bar, as inventory slots show it. */
+    default void itemWithCount(net.minecraft.world.item.ItemStack stack, int x, int y, String countText) { item(stack, x, y); }
+
     /**
      * Draws a whole Cobalmoon texture ({@code assets/cobalmoon/<path>}, {@code texW×texH} pixels) scaled into
      * the rectangle (x, y, w, h), tinted by {@code argb} (white = unchanged; its alpha fades the image).

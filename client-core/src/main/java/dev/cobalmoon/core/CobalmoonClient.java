@@ -151,6 +151,17 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.MouseTweaks());
         modules.register(new dev.cobalmoon.core.modules.VisualRatio());
         dev.cobalmoon.core.modules.GammaUtils gamma = modules.register(new dev.cobalmoon.core.modules.GammaUtils());
+        dev.cobalmoon.core.modules.ShulkerTooltips shulker = modules.register(new dev.cobalmoon.core.modules.ShulkerTooltips());
+        modules.register(new dev.cobalmoon.core.modules.FoodSaturation());
+        modules.register(new dev.cobalmoon.core.modules.MouseStrokes());
+        dev.cobalmoon.core.modules.CustomBrightness brightness = modules.register(new dev.cobalmoon.core.modules.CustomBrightness());
+        brightness.linkGammaUtils(gamma);
+        modules.register(new dev.cobalmoon.core.modules.TotemFeatures());
+        modules.register(new dev.cobalmoon.core.modules.CustomFog());
+        modules.register(new dev.cobalmoon.core.modules.PlayerModel());
+        dev.cobalmoon.core.modules.HealthIndicators health = modules.register(new dev.cobalmoon.core.modules.HealthIndicators());
+        Platform.registerHealthIndicators();
+        dev.cobalmoon.core.modules.ReplayModule replay = modules.register(new dev.cobalmoon.core.modules.ReplayModule(store.root()));
         // Training & analysis
         modules.register(new dev.cobalmoon.core.modules.FightAnalysisModule(store.root()));
         modules.register(new dev.cobalmoon.core.modules.TrainingModule());
@@ -170,6 +181,14 @@ public final class CobalmoonClient implements ClientModInitializer {
         zoom.bindKey(zoomKey);
         KeyMapping freeLookKey = Platform.registerKey("key.cobalmoon.freelook", com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
         freeLook.bindKey(freeLookKey);
+        brightness.bindKey(Platform.registerKey("key.cobalmoon.brightness_cycle", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
+        health.bindKey(Platform.registerKey("key.cobalmoon.health_show_all", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
+        replay.bindKeys(
+                Platform.registerKey("key.cobalmoon.replay_record", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()),
+                Platform.registerKey("key.cobalmoon.replay_clip", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()),
+                Platform.registerKey("key.cobalmoon.replay_pause", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
+        shulker.bindKey(Platform.registerKey("key.cobalmoon.shulker_preview", com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT));
+        Platform.registerTooltipPictures();
         gamma.bindKeys(
                 Platform.registerKey("key.cobalmoon.gamma_toggle", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()), // G is taken in 26.x
                 Platform.registerKey("key.cobalmoon.gamma_up", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()),
@@ -185,6 +204,8 @@ public final class CobalmoonClient implements ClientModInitializer {
             if (Platform.isEditorOpen()) return;
             var dmg = dev.cobalmoon.core.modules.DamageNumbers.module();
             if (dmg != null) dmg.drawHud(c); // under the HUD elements, so it never covers them
+            var hi = dev.cobalmoon.core.modules.HealthIndicators.module();
+            if (hi != null) hi.drawHud(c);
             dev.cobalmoon.core.editor.FreeLookBadge.draw(c);
             for (HudElement e : modules.hudElements()) {
                 if (e.isVisible()) HudRenderer.render(e, c, false, t -> reportHudError(e, t));

@@ -188,4 +188,47 @@ public final class Platform {
         mc.gameMode.handleInventoryMouseClick(containerId, slotId, button,
                 quickMove ? net.minecraft.world.inventory.ClickType.QUICK_MOVE : net.minecraft.world.inventory.ClickType.PICKUP, mc.player);
     }
+
+    /** Cobalmoon tooltip pictures (shulker contents, food values): the part Minecraft draws inside a tooltip. */
+    public static void registerTooltipPictures() {
+        PictureTooltipComponent.register();
+    }
+
+    /** Whether the keyboard key bound to {@code key} is physically held (also inside screens, where key bindings pause). */
+    public static boolean isPhysicalKeyDown(net.minecraft.client.KeyMapping key) {
+        int code = dev.cobalmoon.core.modules.ShulkerTooltips.keyCode(key);
+        if (code < 0 || key.saveString().startsWith("key.mouse")) return false;
+        return com.mojang.blaze3d.platform.InputConstants.isKeyDown(net.minecraft.client.Minecraft.getInstance().getWindow(), code);
+    }
+
+    /** The game's main camera (renamed between versions). */
+    public static net.minecraft.client.Camera mainCamera() {
+        return net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();
+    }
+
+    /**
+     * Player Model: draws {@code entity} in the box (x0, y0)-(x1, y1) of the canvas with Minecraft's inventory routine,
+     * turned by {@code bodyDeg} with the head tilted by {@code pitchDeg}. That routine draws in screen coordinates, so
+     * the box is converted from the canvas's current position and scale first.
+     */
+    public static void drawPlayerModel(Object canvas, net.minecraft.world.entity.LivingEntity entity, int x0, int y0, int x1, int y1,
+                                       int size, float bodyDeg, float pitchDeg) {
+        if (!(canvas instanceof VersionCanvas vc)) return;
+        var g = vc.graphics();
+        org.joml.Vector2f a = g.pose().transformPosition(new org.joml.Vector2f(x0, y0));
+        org.joml.Vector2f b = g.pose().transformPosition(new org.joml.Vector2f(x1, y1));
+        float k = (b.x - a.x) / Math.max(1, x1 - x0);
+        int ax0 = Math.round(a.x), ay0 = Math.round(a.y), ax1 = Math.round(b.x), ay1 = Math.round(b.y);
+        float[] look = dev.cobalmoon.core.modules.PlayerModel.lookPoint((ax0 + ax1) / 2f, (ay0 + ay1) / 2f, bodyDeg, pitchDeg);
+        net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventoryFollowsMouse(g, ax0, ay0, ax1, ay1,
+                Math.max(1, Math.round(size * k)), 0.0625f, look[0], look[1], entity);
+    }
+
+    /** Health Indicators: the camera is captured by HealthCameraMixin on this version. */
+    public static void registerHealthIndicators() {}
+
+    /** The render target the game draws its picture into (Replay Mod copies frames from it). */
+    public static com.mojang.blaze3d.pipeline.RenderTarget mainRenderTarget() {
+        return net.minecraft.client.Minecraft.getInstance().getMainRenderTarget();
+    }
 }

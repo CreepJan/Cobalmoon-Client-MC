@@ -14,6 +14,9 @@ public final class VersionCanvas implements GuiCanvas {
     private final Font font = Minecraft.getInstance().font;
     private float alpha = 1f;
 
+    /** The game's GUI drawing object behind this canvas. */
+    public net.minecraft.client.gui.GuiGraphicsExtractor graphics() { return g; }
+
     public VersionCanvas(GuiGraphicsExtractor g) {
         this.g = g;
     }
@@ -77,6 +80,12 @@ public final class VersionCanvas implements GuiCanvas {
     @Override public void endClip() { g.disableScissor(); }
     @Override public void nextLayer() { g.nextStratum(); }
     @Override public void item(net.minecraft.world.item.ItemStack stack, int x, int y) { g.item(stack, x, y); }
+
+    @Override
+    public void itemWithCount(net.minecraft.world.item.ItemStack stack, int x, int y, String countText) {
+        g.item(stack, x, y);
+        g.itemDecorations(font, stack, x, y, countText);
+    }
     private static final java.util.Map<String, net.minecraft.resources.Identifier> TEXTURES = new java.util.HashMap<>();
 
     @Override

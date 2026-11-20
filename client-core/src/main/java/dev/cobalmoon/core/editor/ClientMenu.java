@@ -1398,6 +1398,21 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.MouseTweaks mt) mouseTweaksEditor(c, mt);
         if (m instanceof dev.cobalmoon.core.modules.VisualRatio vr) visualRatioEditor(c, vr);
         if (m instanceof dev.cobalmoon.core.modules.GammaUtils gu) gammaEditor(c, gu);
+        if (m instanceof dev.cobalmoon.core.modules.ShulkerTooltips st) shulkerEditor(c, st);
+        if (m instanceof dev.cobalmoon.core.modules.FoodSaturation fs) foodEditor(c, fs);
+        if (m instanceof dev.cobalmoon.core.modules.CustomBrightness cb) brightnessEditor(c, cb);
+        if (m instanceof dev.cobalmoon.core.modules.TotemFeatures tf) totemEditor(c, tf);
+        if (m instanceof dev.cobalmoon.core.modules.CustomFog cf) fogEditor(c, cf);
+        if (m instanceof dev.cobalmoon.core.modules.HealthIndicators hi) healthEditor(c, hi);
+        if (m instanceof dev.cobalmoon.core.modules.ReplayModule rm) replayEditor(c, rm);
+        if (m instanceof dev.cobalmoon.core.modules.PlayerModel pm) {
+            infoRow(c, Tr.of("cobalmoon.model.how"), MUTED);
+            buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+                for (var s : pm.settings()) s.reset();
+                for (var el : pm.hudElements()) el.resetLayout();
+                modules.markDirty(pm);
+            });
+        }
         if (m instanceof dev.cobalmoon.core.modules.ItemPhysics ip) itemPhysicsEditor(c, ip);
         if (m instanceof dev.cobalmoon.core.modules.MotionBlur mb) motionBlurEditor(c, mb);
         if (m instanceof dev.cobalmoon.core.modules.ScoreboardModule sb) scoreboardEditor(c, sb);
@@ -1411,7 +1426,9 @@ public final class ClientMenu {
             vmBody(c, vmm);
         }
 
-        List<Setting<?>> visible = m.settings().stream().filter(s -> !s.isHidden()).toList();
+        List<Setting<?>> visible = m instanceof dev.cobalmoon.core.modules.TotemFeatures
+                || m instanceof dev.cobalmoon.core.modules.HealthIndicators ? List.of() // their own sections
+                : m.settings().stream().filter(s -> !s.isHidden()).toList();
         if (!visible.isEmpty()) {
             section(c, Tr.of("cobalmoon.menu.options"));
             for (Setting<?> s : visible) settingRow(c, s, m);
@@ -2395,6 +2412,223 @@ public final class ClientMenu {
             }
             cy += nh + d(10);
         }
+    }
+
+    // ---- Replay Mod editor ----------------------------------------------------------------------------
+
+    private boolean ffmpegConfirm;
+
+    /** FFmpeg (status, download with confirmation), recording status, keys, folder, reset and what is captured. */
+    private void replayEditor(GuiCanvas c, dev.cobalmoon.core.modules.ReplayModule rm) {
+        var ff = rm.ffmpeg();
+        section(c, Tr.of("cobalmoon.replay.ffmpeg_title"));
+        String status = switch (ff.state()) {
+            case READY -> Tr.of("cobalmoon.replay.ffmpeg_ready", ff.encoder());
+            case DOWNLOADING -> Tr.of("cobalmoon.replay.ffmpeg_downloading", Math.round(ff.progress() * 100),
+                    ff.downloadSize() > 0 ? Math.round(ff.downloadSize() / 1048576.0) : 0);
+            case FAILED -> Tr.of("cobalmoon.replay.ffmpeg_failed", ff.error());
+            case UNSUPPORTED_OS -> Tr.of("cobalmoon.replay.ffmpeg_os");
+            case MISSING -> Tr.of("cobalmoon.replay.ffmpeg_missing");
+        };
+        noteBox(c, status, ff.state() == dev.cobalmoon.core.replay.Ffmpeg.State.READY ? 0xFF4ADE9B
+                : ff.state() == dev.cobalmoon.core.replay.Ffmpeg.State.DOWNLOADING ? SKY : WARN);
+        if (ff.state() == dev.cobalmoon.core.replay.Ffmpeg.State.MISSING || ff.state() == dev.cobalmoon.core.replay.Ffmpeg.State.FAILED) {
+            buttonRow(c, Tr.of(ffmpegConfirm ? "cobalmoon.replay.ffmpeg_confirm" : "cobalmoon.replay.ffmpeg_download"), true, () -> {
+                if (!ffmpegConfirm) {
+                    ffmpegConfirm = true;
+                    return;
+                }
+                ffmpegConfirm = false;
+                Thread t = new Thread(() -> ff.download(rm.ffmpegPathSetting().get()), "Cobalmoon FFmpeg download");
+                t.setDaemon(true);
+                t.start();
+            });
+            infoRow(c, Tr.of("cobalmoon.replay.ffmpeg_what"), FAINT);
+            buttonRow(c, Tr.of("cobalmoon.replay.ffmpeg_recheck"), false, () -> {
+                Thread t = new Thread(() -> ff.locate(rm.ffmpegPathSetting().get()), "Cobalmoon FFmpeg check");
+                t.setDaemon(true);
+                t.start();
+            });
+        }
+
+        section(c, Tr.of("cobalmoon.replay.status_title"));
+        var full = rm.fullRecorder();
+        var ring = rm.ringRecorder();
+        infoRow(c, full == null ? Tr.of("cobalmoon.replay.status_no_rec")
+                : Tr.of("cobalmoon.replay.status_rec", Math.round(full.seconds()), full.dropped()), TEXT);
+        infoRow(c, ring == null ? Tr.of("cobalmoon.replay.status_no_buffer")
+                : Tr.of("cobalmoon.replay.status_buffer", Math.round(Math.min(ring.seconds(), 9999)),
+                        String.format(Locale.ROOT, "%.1f", ring.bufferBytes() / 1048576.0)), TEXT);
+        if (rm.struggling()) noteBox(c, Tr.of("cobalmoon.replay.slow"), WARN);
+        if (!rm.lastSaved().isEmpty()) infoRow(c, Tr.of("cobalmoon.replay.last_saved", rm.lastSaved()), MUTED);
+        if (Minecraft.getInstance().player != null) {
+            buttonPair(c, Tr.of(full == null ? "cobalmoon.replay.start" : "cobalmoon.replay.stop"), full == null, rm::toggleFull,
+                    Tr.of("cobalmoon.replay.save_clip"), false, rm::saveClip);
+        }
+
+        section(c, Tr.of("cobalmoon.gamma.keys_title"));
+        gammaKeyRow(c, Tr.of("key.cobalmoon.replay_record"), rm.recordKey());
+        gammaKeyRow(c, Tr.of("key.cobalmoon.replay_clip"), rm.clipKey());
+        gammaKeyRow(c, Tr.of("key.cobalmoon.replay_pause"), rm.pauseKey());
+
+        section(c, Tr.of("cobalmoon.replay.files_title"));
+        infoRow(c, Tr.of("cobalmoon.replay.folder_now", rm.outputDir().toAbsolutePath().toString()), MUTED);
+        buttonPair(c, Tr.of("cobalmoon.replay.open_folder"), false, () -> {
+            try {
+                java.nio.file.Files.createDirectories(rm.outputDir());
+            } catch (java.io.IOException ignored) {
+                // opened anyway; the system shows what is wrong
+            }
+            dev.cobalmoon.core.compat.Platform.openFolder(rm.outputDir());
+        }, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : rm.settings()) s.reset();
+            modules.markDirty(rm);
+        });
+        infoRow(c, Tr.of("cobalmoon.replay.privacy"), FAINT);
+    }
+
+    // ---- Health Indicators editor ----------------------------------------------------------------------
+
+    /** Filters, conditions and look in sections, the "show all" key, a reset button and what data can be shown. */
+    private void healthEditor(GuiCanvas c, dev.cobalmoon.core.modules.HealthIndicators hi) {
+        String[] titles = {"cobalmoon.health.section.who", "cobalmoon.health.section.when", "cobalmoon.health.section.look"};
+        var sections = hi.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, hi);
+            if (i == 1) {
+                gammaKeyRow(c, Tr.of("key.cobalmoon.health_show_all"), hi.key());
+                infoRow(c, Tr.of("cobalmoon.health.key.help"), FAINT);
+            }
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : hi.settings()) s.reset();
+            modules.markDirty(hi);
+        });
+        section(c, Tr.of("cobalmoon.shulker.data_title"));
+        infoRow(c, Tr.of("cobalmoon.health.data"), MUTED);
+        if (dev.cobalmoon.core.combat.HealthWatch.playersHidden()) noteBox(c, Tr.of("cobalmoon.health.players_hidden"), WARN);
+    }
+
+    // ---- Custom Fog editor ----------------------------------------------------------------------------
+
+    /** Notes about other fog changers and shaders, how it works, and a button back to the vanilla look. */
+    private void fogEditor(GuiCanvas c, dev.cobalmoon.core.modules.CustomFog cf) {
+        if (dev.cobalmoon.core.modules.CustomFog.noFogOn()) noteBox(c, Tr.of("cobalmoon.fog.nofog_on"), WARN);
+        if (dev.cobalmoon.core.modules.CustomFog.shaderModLoaded()) noteBox(c, Tr.of("cobalmoon.fog.shaders"), WARN);
+        if (dev.cobalmoon.core.atmosphere.Atmosphere.active() != null) infoRow(c, Tr.of("cobalmoon.fog.atmosphere"), FAINT);
+        infoRow(c, Tr.of("cobalmoon.fog.how"), MUTED);
+        buttonRow(c, Tr.of("cobalmoon.fog.vanilla"), false, () -> {
+            for (var s : cf.settings()) s.reset();
+            cf.setEnabled(false);
+            modules.markDirty(cf);
+        });
+    }
+
+    // ---- Totem Features editor -----------------------------------------------------------------------
+
+    /** The settings in three sections, a warning when the duration range is reversed, notes and a reset button. */
+    private void totemEditor(GuiCanvas c, dev.cobalmoon.core.modules.TotemFeatures tf) {
+        String[] titles = {"cobalmoon.totem.section.counter", "cobalmoon.totem.section.particles", "cobalmoon.totem.section.look"};
+        String[] notes = {"cobalmoon.totem.counter.help", "cobalmoon.totem.particles.help", "cobalmoon.totem.look.help"};
+        var sections = tf.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, tf);
+            if (i == 1 && tf.lifeSwapped()) noteBox(c, Tr.of("cobalmoon.totem.life_swapped"), WARN);
+            infoRow(c, Tr.of(notes[i]), FAINT);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : tf.settings()) s.reset();
+            modules.markDirty(tf);
+        });
+        infoRow(c, Tr.of("cobalmoon.totem.safe"), MUTED);
+    }
+
+    // ---- Custom Brightness editor ----------------------------------------------------------------------
+
+    /** Mode buttons, the key, a reset button, how it shares the brightness with Gamma Utils and the server note. */
+    private void brightnessEditor(GuiCanvas c, dev.cobalmoon.core.modules.CustomBrightness cb) {
+        section(c, Tr.of("cobalmoon.brightness.mode"));
+        var modes = dev.cobalmoon.core.modules.CustomBrightness.Mode.values();
+        int g = d(6), bh = d(32), bw = (rw - g * (modes.length - 1)) / modes.length;
+        for (int i = 0; i < modes.length; i++) {
+            var md = modes[i];
+            int bx = rx + i * (bw + g);
+            boolean on = cb.modeSetting().get() == md;
+            String l = Tr.of(cb.modeSetting().label(md));
+            if (!measuring) Glass.button(c, bx, cy, bw, bh, Glass.ellipsize(c, l, bw - d(10), fs(12), true), on, hover(bx, cy, bw, bh), true, fs(12));
+            hit(bx, cy, bw, bh, () -> { cb.modeSetting().set(md); modules.markDirty(cb); });
+        }
+        cy += bh + d(8);
+        infoRow(c, Tr.of("cobalmoon.brightness.mode." + cb.modeSetting().get().name().toLowerCase(Locale.ROOT) + ".help"), FAINT);
+        var gu = dev.cobalmoon.core.modules.GammaUtils.module();
+        if (gu != null && gu.isEnabled()) noteBox(c, Tr.of("cobalmoon.brightness.gamma_on"), WARN);
+        section(c, Tr.of("cobalmoon.gamma.keys_title"));
+        gammaKeyRow(c, Tr.of("key.cobalmoon.brightness_cycle"), cb.key());
+        buttonRow(c, Tr.of("cobalmoon.brightness.reset"), false, () -> {
+            for (var s : cb.settings()) s.reset();
+            modules.markDirty(cb);
+        });
+        infoRow(c, Tr.of("cobalmoon.brightness.how"), MUTED);
+        noteBox(c, Tr.of("cobalmoon.brightness.servers"), WARN);
+    }
+
+    // ---- Food Saturation editor ----------------------------------------------------------------------
+
+    /** A golden apple's values drawn with the current style, the estimate note and a reset button. */
+    private void foodEditor(GuiCanvas c, dev.cobalmoon.core.modules.FoodSaturation fs) {
+        section(c, Tr.of("cobalmoon.ratio.preview_title"));
+        var pic = fs.sample();
+        int sh = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+        int[] sz = pic.size(sh);
+        double k = Math.min(dp * 2, (rw - d(24)) / (double) Math.max(1, sz[0]));
+        int boxH = (int) Math.round(sz[1] * k) + d(24);
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, boxH, d(10), 0xE0100A1E);
+            RoundRect.ring(c, rx, cy, rw, boxH, d(10), BORDER);
+            text(c, Tr.of("cobalmoon.food.sample"), rx + d(12), cy + d(6), fs(10), true, FAINT);
+            c.push(rx + d(12), cy + d(18), (float) k);
+            pic.draw(c, 0, 0, sh);
+            c.pop();
+        }
+        cy += boxH + d(8);
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : fs.settings()) s.reset();
+            modules.markDirty(fs);
+        });
+        infoRow(c, Tr.of("cobalmoon.food.how"), MUTED);
+    }
+
+    // ---- Shulkerbox Tooltips editor -------------------------------------------------------------------
+
+    /** A sample box drawn with the current settings, the key (when used), a reset button and what data is shown. */
+    private void shulkerEditor(GuiCanvas c, dev.cobalmoon.core.modules.ShulkerTooltips st) {
+        section(c, Tr.of("cobalmoon.ratio.preview_title"));
+        var sample = dev.cobalmoon.core.modules.ShulkerTooltips.sample(st.mode());
+        int[] sz = dev.cobalmoon.core.modules.ShulkerTooltips.size(sample, 0);
+        // as wide as the panel allows (the menu draws in real pixels), scaled by the setting relative to the default
+        double k = (rw - d(24)) / (double) sz[0] * Math.min(1.0, st.scale());
+        int pw = (int) Math.round(sz[0] * k), ph = (int) Math.round(sz[1] * k);
+        int boxH = ph + d(24);
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, boxH, d(10), 0x26101B3D);
+            RoundRect.ring(c, rx, cy, rw, boxH, d(10), BORDER);
+            st.draw(c, sample, rx + (rw - pw) / 2, cy + d(12), k);
+        }
+        cy += boxH + d(8);
+        infoRow(c, Tr.of("cobalmoon.shulker.sample_note"), FAINT);
+
+        if (st.triggerSetting().get() == dev.cobalmoon.core.modules.ShulkerTooltips.Trigger.KEY) {
+            section(c, Tr.of("cobalmoon.gamma.keys_title"));
+            gammaKeyRow(c, Tr.of("key.cobalmoon.shulker_preview"), st.key());
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : st.settings()) s.reset();
+            modules.markDirty(st);
+        });
+        section(c, Tr.of("cobalmoon.shulker.data_title"));
+        infoRow(c, Tr.of("cobalmoon.shulker.data"), MUTED);
     }
 
     // ---- Gamma Utils editor ------------------------------------------------------------------------

@@ -19,6 +19,6 @@ abstract class GammaMixin {
     @ModifyExpressionValue(method = "updateLightTexture", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/OptionInstance;get()Ljava/lang/Object;", ordinal = 0),
             slice = @Slice(from = @At(value = "INVOKE", target = "Lnet/minecraft/client/Options;gamma()Lnet/minecraft/client/OptionInstance;")))
     private Object cobalmoon$gamma(Object vanilla) {
-        return GammaUtils.gamma(vanilla);
+        return dev.cobalmoon.core.modules.CustomBrightness.gamma(vanilla); // Gamma Utils first, then Custom Brightness
     }
 }

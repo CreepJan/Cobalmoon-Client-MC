@@ -50,7 +50,18 @@
     "MouseTweaksMixin",
     "VisualRatioMixin",
     "VisualRatioExtraMixin",
-    "GammaMixin"
+    "GammaMixin",
+    "ShulkerTooltipMixin",
+    "FoodTooltipMixin",
+    "MouseStrokesMixin",
+    "NightVisionMixin",
+    "TotemParticleMixin",
+    "TotemEventMixin",
+    "TotemAnimationMixin",
+    "TotemHandMixin",
+    "CustomFogMixin",
+    "HealthCameraMixin",
+    "FrameCaptureMixin"
   ],
   "injectors": {
     "defaultRequire": 1

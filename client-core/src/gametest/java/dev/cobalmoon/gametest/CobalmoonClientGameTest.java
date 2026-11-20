@@ -1631,6 +1631,542 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             });
         }
 
+        // --- Shulkerbox Tooltips: the preview reads the item's own container data, never changes it, and says when there is none.
+        {
+            server.runCommand("gamemode survival @a");
+            server.runCommand("clear @a");
+            server.runCommand("item replace entity @a hotbar.0 with minecraft:shulker_box[minecraft:container=[{slot:0,item:{id:\"minecraft:diamond\",count:5}},{slot:4,item:{id:\"minecraft:ender_pearl\",count:16}},{slot:26,item:{id:\"minecraft:diamond\",count:3}}]]");
+            server.runCommand("item replace entity @a hotbar.1 with minecraft:blue_shulker_box");
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> module("shulker_tooltips").setEnabled(true));
+            var boxBefore = ctx.computeOnClient(mc -> mc.player.getInventory().getItem(0).copy());
+            check(ctx.computeOnClient(mc -> {
+                var p = (dev.cobalmoon.core.modules.ShulkerTooltips.Preview) dev.cobalmoon.core.modules.ShulkerTooltips
+                        .preview(mc.player.getInventory().getItem(0)).orElseThrow();
+                return p.grid() && p.cells().size() == 27 && p.cells().get(0).is(net.minecraft.world.item.Items.DIAMOND)
+                        && p.cells().get(4).getCount() == 16 && p.cells().get(26).getCount() == 3 && p.cells().get(1).isEmpty();
+            }), "normal mode shows every slot in its place");
+            check(ctx.computeOnClient(mc -> {
+                var p = (dev.cobalmoon.core.modules.ShulkerTooltips.Preview) dev.cobalmoon.core.modules.ShulkerTooltips
+                        .preview(mc.player.getInventory().getItem(1)).orElseThrow();
+                return !p.grid() && p.note() != null;
+            }), "a box without data gets a short note, not a guess");
+            ctx.runOnClient(mc -> module("shulker_tooltips").setting("mode").fromJson("COMPACT"));
+            check(ctx.computeOnClient(mc -> {
+                var p = (dev.cobalmoon.core.modules.ShulkerTooltips.Preview) dev.cobalmoon.core.modules.ShulkerTooltips
+                        .preview(mc.player.getInventory().getItem(0)).orElseThrow();
+                return p.cells().size() == 2 && p.cells().get(0).is(net.minecraft.world.item.Items.ENDER_PEARL) && "8".equals(p.counts().get(1));
+            }), "compact mode groups equal items with their total");
+            ctx.runOnClient(mc -> module("shulker_tooltips").setting("mode").fromJson("NORMAL"));
+            // hover the box in the inventory
+            ctx.runOnClient(mc -> Platform.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player)));
+            ctx.waitTicks(5);
+            double[] slotPos = ctx.computeOnClient(mc -> {
+                var scr = (net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) Platform.screen();
+                try {
+                    var lf = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class.getDeclaredField("leftPos");
+                    var tf = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class.getDeclaredField("topPos");
+                    lf.setAccessible(true);
+                    tf.setAccessible(true);
+                    var slot = scr.getMenu().slots.stream().filter(x -> x.container instanceof net.minecraft.world.entity.player.Inventory
+                            && x.getContainerSlot() == 0).findFirst().orElseThrow();
+                    double g = mc.getWindow().getGuiScale();
+                    return new double[]{(lf.getInt(scr) + slot.x + 8) * g, (tf.getInt(scr) + slot.y + 8) * g};
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            ctx.getInput().setCursorPos(slotPos[0], slotPos[1]);
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-shulker-normal");
+            ctx.runOnClient(mc -> {
+                var m = module("shulker_tooltips");
+                m.setting("style").fromJson("CUSTOM");
+                m.setting("mode").fromJson("COMPACT");
+                m.setting("scale").fromJson(1.5);
+            });
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-shulker-compact-custom");
+            ctx.runOnClient(mc -> {
+                var m = module("shulker_tooltips");
+                m.setting("style").fromJson("VANILLA");
+                m.setting("mode").fromJson("NORMAL");
+                m.setting("scale").fromJson(1.0);
+                m.setting("trigger").fromJson("KEY");
+            });
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> !((dev.cobalmoon.core.modules.ShulkerTooltips.Preview) dev.cobalmoon.core.modules.ShulkerTooltips
+                    .preview(mc.player.getInventory().getItem(0)).orElseThrow()).grid()), "key mode: only a note until the key is held");
+            ctx.takeScreenshot("cobalmoon-shulker-key-hint");
+            ctx.getInput().holdKey(com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT);
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.ShulkerTooltips.Preview) dev.cobalmoon.core.modules.ShulkerTooltips
+                    .preview(mc.player.getInventory().getItem(0)).orElseThrow()).grid()), "holding the key shows the preview");
+            ctx.getInput().releaseKey(com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT);
+            check(ctx.computeOnClient(mc -> net.minecraft.world.item.ItemStack.matches(boxBefore, mc.player.getInventory().getItem(0))),
+                    "the box is never changed");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                module("shulker_tooltips").setting("trigger").fromJson("HOVER");
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("shulker_tooltips"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-shulker");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var m = module("shulker_tooltips");
+                for (var st : m.settings()) st.reset();
+                m.setEnabled(false);
+            });
+            server.runCommand("clear @a");
+            server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
+        }
+
+        // --- Food Saturation: values come from the item's food and consumable components.
+        {
+            check(ctx.computeOnClient(mc -> {
+                var apple = dev.cobalmoon.core.modules.FoodSaturation.info(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GOLDEN_APPLE));
+                var gapple = dev.cobalmoon.core.modules.FoodSaturation.info(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENCHANTED_GOLDEN_APPLE));
+                var beef = dev.cobalmoon.core.modules.FoodSaturation.info(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COOKED_BEEF));
+                var none = dev.cobalmoon.core.modules.FoodSaturation.info(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE));
+                System.out.println("[food test] apple=" + apple + " gapple=" + gapple + " beef=" + beef);
+                return apple.nutrition() == 4 && Math.abs(apple.saturation() - 9.6f) < 0.01 && apple.effectHp() == 4
+                        && gapple.effectHp() == 16 && beef.nutrition() == 8 && Math.abs(beef.saturation() - 12.8f) < 0.01
+                        && beef.effectHp() == 0 && none == null;
+            }), "food values: golden apple 4/9.6 and 4 health from Regeneration II 5 s, cooked beef 8/12.8");
+            server.runCommand("gamemode survival @a");
+            server.runCommand("clear @a");
+            server.runCommand("item replace entity @a hotbar.0 with minecraft:golden_apple 3");
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> {
+                var m = module("food_saturation");
+                m.setEnabled(true);
+                m.setting("health").fromJson(true);
+                Platform.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
+            });
+            ctx.waitTicks(5);
+            double[] foodSlot = ctx.computeOnClient(mc -> {
+                var scr = (net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) Platform.screen();
+                try {
+                    var lf = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class.getDeclaredField("leftPos");
+                    var tf = net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class.getDeclaredField("topPos");
+                    lf.setAccessible(true);
+                    tf.setAccessible(true);
+                    var slot = scr.getMenu().slots.stream().filter(x -> x.container instanceof net.minecraft.world.entity.player.Inventory
+                            && x.getContainerSlot() == 0).findFirst().orElseThrow();
+                    double g = mc.getWindow().getGuiScale();
+                    return new double[]{(lf.getInt(scr) + slot.x + 8) * g, (tf.getInt(scr) + slot.y + 8) * g};
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            ctx.getInput().setCursorPos(foodSlot[0], foodSlot[1]);
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-food-background");
+            ctx.runOnClient(mc -> module("food_saturation").setting("style").fromJson("BRACKETS"));
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-food-brackets");
+            ctx.runOnClient(mc -> module("food_saturation").setting("style").fromJson("TEXT"));
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-food-text");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                module("food_saturation").setting("style").fromJson("BACKGROUND");
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("food_saturation"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-food");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var m = module("food_saturation");
+                for (var st : m.settings()) st.reset();
+                m.setEnabled(false);
+            });
+            server.runCommand("clear @a");
+            server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
+        }
+
+        // --- Mouse Strokes: real relative mouse movement in game draws a trail; a screen clears it.
+        {
+            ctx.runOnClient(mc -> module("mouse_strokes").setEnabled(true));
+            ctx.waitTicks(2);
+            for (int i = 0; i < 8; i++) {
+                ctx.getInput().moveCursor(30, 0);
+                ctx.waitTicks(1);
+            }
+            float[] st = ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.MouseStrokes) module("mouse_strokes")).state());
+            check(st[0] > 2 && st[1] > 0, "moving the mouse right draws a trail to the right: " + st[0] + " points, x " + st[1]);
+            ctx.takeScreenshot("cobalmoon-mouse-strokes");
+            ctx.runOnClient(mc -> Platform.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player)));
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.MouseStrokes) module("mouse_strokes")).state()[0]) == 0,
+                    "opening a screen clears the trail");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("mouse_strokes").setEnabled(false);
+            });
+        }
+
+        // --- Custom Brightness: modes and visual night vision change the picture only; Gamma Utils and it are exclusive.
+        {
+            server.runCommand("time set midnight");
+            server.runCommand("effect clear @a minecraft:night_vision");
+            float[] look2 = ctx.computeOnClient(mc -> new float[]{mc.player.getYRot(), mc.player.getXRot()});
+            server.runCommand("execute as @p at @s run tp @s ~ ~ ~ ~ 60");
+            ctx.waitTicks(80); // messages from earlier checks fade first
+            java.util.function.Function<String, Double> luma2 = name -> {
+                java.nio.file.Path shot = ctx.takeScreenshot(name);
+                try {
+                    var img = javax.imageio.ImageIO.read(shot.toFile());
+                    long sum = 0;
+                    int n = 0;
+                    for (int y = 0; y < img.getHeight(); y += 4) {
+                        for (int x = 0; x < img.getWidth(); x += 4) {
+                            int rgb = img.getRGB(x, y);
+                            sum += ((rgb >> 16) & 255) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114;
+                            n++;
+                        }
+                    }
+                    return sum / (n * 1000.0);
+                } catch (java.io.IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            double optionBefore2 = ctx.computeOnClient(mc -> mc.options.gamma().get());
+            double dark = luma2.apply("cobalmoon-brightness-normal");
+            ctx.runOnClient(mc -> {
+                module("custom_brightness").setting("mode").fromJson("FULLBRIGHT");
+                module("custom_brightness").setEnabled(true);
+            });
+            ctx.waitTicks(5);
+            double full = luma2.apply("cobalmoon-brightness-fullbright");
+            ctx.runOnClient(mc -> {
+                module("custom_brightness").setting("mode").fromJson("NORMAL");
+                module("custom_brightness").setting("night_vision").fromJson(true);
+            });
+            ctx.waitTicks(5);
+            double nv = luma2.apply("cobalmoon-brightness-night-vision");
+            System.out.println("[brightness test] normal=" + dark + " fullbright=" + full + " nightVision=" + nv);
+            check(full > dark * 1.5 + 5, "Fullbright brightens the night");
+            check(nv > dark + 5, "visual night vision brightens the night");
+            check(ctx.computeOnClient(mc -> !mc.player.hasEffect(net.minecraft.world.effect.MobEffects.NIGHT_VISION)), "no real effect is given");
+            ctx.runOnClient(mc -> module("gamma_utils").setEnabled(true));
+            ctx.waitTicks(2);
+            check(ctx.computeOnClient(mc -> !module("custom_brightness").isEnabled()), "turning Gamma Utils on turns Custom Brightness off");
+            ctx.runOnClient(mc -> module("custom_brightness").setEnabled(true));
+            ctx.waitTicks(2);
+            check(ctx.computeOnClient(mc -> !module("gamma_utils").isEnabled()), "and the other way round");
+            ctx.runOnClient(mc -> module("custom_brightness").setEnabled(false));
+            ctx.waitTicks(80); // the "Gamma Utils was turned off" message fades first (its text would count as light)
+            double back = luma2.apply("cobalmoon-brightness-off");
+            check(Math.abs(back - dark) < 3, "off: Minecraft's brightness again (" + back + " vs " + dark + ")");
+            check(ctx.computeOnClient(mc -> mc.options.gamma().get()) == optionBefore2, "Minecraft's saved brightness never changes");
+            server.runCommand("time set day");
+            server.runCommand("execute as @p at @s run tp @s ~ ~ ~ " + look2[0] + " " + look2[1]);
+            ctx.waitTicks(5);
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("custom_brightness"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-brightness");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                for (var st : module("custom_brightness").settings()) st.reset();
+                for (var st : module("gamma_utils").settings()) st.reset();
+            });
+        }
+
+        // --- Totem Features: a real totem activation is counted once; particles take the custom look.
+        {
+            server.runCommand("gamemode survival @a");
+            server.runCommand("effect clear @a");
+            server.runCommand("item replace entity @a weapon.offhand with minecraft:totem_of_undying");
+            ctx.runOnClient(mc -> {
+                var t = (dev.cobalmoon.core.modules.TotemFeatures) module("totem_features");
+                t.setEnabled(true);
+                t.resetCounts();
+                t.setting("custom_colors").fromJson(true);
+                t.setting("particle_size").fromJson(1.6);
+                t.setting("anim_scale").fromJson(0.6);
+                t.setting("anim_x").fromJson(0.6);
+            });
+            ctx.waitTicks(5);
+            server.runCommand("damage @p 1000 minecraft:generic");
+            ctx.waitTicks(6);
+            ctx.takeScreenshot("cobalmoon-totem-pop");
+            check(ctx.computeOnClient(mc -> {
+                var t = (dev.cobalmoon.core.modules.TotemFeatures) module("totem_features");
+                return t.own() == 1 && t.seen() == 1 && mc.player.isAlive();
+            }), "one real activation is counted once");
+            check(ctx.computeOnClient(mc -> mc.player.getOffhandItem().isEmpty()), "the totem itself works exactly as in Minecraft");
+            ctx.waitTicks(40);
+            ctx.takeScreenshot("cobalmoon-totem-counter");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("totem_features"));
+            });
+            ctx.waitTicks(8);
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.86, mc.getWindow().getGuiScaledHeight() * 0.5, -3));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-totem");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var t = module("totem_features");
+                for (var st : t.settings()) st.reset();
+                t.setEnabled(false);
+            });
+            server.runCommand("effect give @a minecraft:instant_health 1 4 true");
+            server.runCommand("effect clear @a");
+            server.runCommand("effect give @a minecraft:resistance 60 4 true");
+        }
+
+        // --- Custom Fog: the fog colour in open air and under water takes the tint; off is vanilla again.
+        {
+            java.util.function.Function<String, double[]> rgbMean = name -> {
+                java.nio.file.Path shot = ctx.takeScreenshot(name);
+                try {
+                    var img = javax.imageio.ImageIO.read(shot.toFile());
+                    double r = 0, g = 0, b = 0;
+                    int n = 0;
+                    for (int y = 0; y < img.getHeight() / 2; y += 4) { // upper half: sky and fog, not the HUD
+                        for (int x = 0; x < img.getWidth(); x += 4) {
+                            int c = img.getRGB(x, y);
+                            r += (c >> 16) & 255;
+                            g += (c >> 8) & 255;
+                            b += c & 255;
+                            n++;
+                        }
+                    }
+                    return new double[]{r / n, g / n, b / n};
+                } catch (java.io.IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            server.runCommand("time set day");
+            server.runCommand("weather clear");
+            ctx.waitTicks(10);
+            double[] airOff = rgbMean.apply("cobalmoon-fog-off");
+            ctx.runOnClient(mc -> {
+                var f = module("custom_fog");
+                f.setEnabled(true);
+                f.setting("air_color").fromJson(true);
+                f.setting("air_tint").fromJson("#FFFF3030");
+                f.setting("air_distance").fromJson(0.5);
+                f.setting("water_tint").fromJson("#FFFF3030");
+            });
+            ctx.waitTicks(5);
+            double[] airOn = rgbMean.apply("cobalmoon-fog-air");
+            server.runCommand("execute as @p at @s run fill ~-3 ~-1 ~-3 ~3 ~3 ~3 minecraft:water");
+            ctx.waitTicks(10);
+            double[] waterOn = rgbMean.apply("cobalmoon-fog-water");
+            ctx.runOnClient(mc -> module("custom_fog").setEnabled(false));
+            ctx.waitTicks(5);
+            double[] waterOff = rgbMean.apply("cobalmoon-fog-water-off");
+            server.runCommand("execute as @p at @s run fill ~-3 ~-1 ~-3 ~3 ~3 ~3 minecraft:air");
+            System.out.println("[fog test] airOff=" + java.util.Arrays.toString(airOff) + " airOn=" + java.util.Arrays.toString(airOn)
+                    + " waterOn=" + java.util.Arrays.toString(waterOn) + " waterOff=" + java.util.Arrays.toString(waterOff));
+            check(airOn[0] - airOn[2] > airOff[0] - airOff[2] + 20, "the open-air fog takes the red tint");
+            check(waterOn[0] - waterOn[2] > waterOff[0] - waterOff[2] + 20, "the underwater fog takes the red tint");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("custom_fog"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-fog");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                for (var st : module("custom_fog").settings()) st.reset();
+            });
+        }
+
+        // --- Player Model: the real player drawn on the HUD (and in the panel preview), no extra entity.
+        {
+            int entitiesBefore = ctx.computeOnClient(mc -> {
+                int n = 0;
+                for (var e : mc.level.entitiesForRendering()) n++;
+                return n;
+            });
+            ctx.runOnClient(mc -> {
+                var m = module("player_model");
+                m.setEnabled(true);
+                m.setting("border").fromJson(true);
+            });
+            double[] spot = ctx.computeOnClient(mc -> new double[]{mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot(), mc.player.getXRot()});
+            ctx.getInput().holdKey(o -> o.keyUp);
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-player-model-walking");
+            ctx.getInput().releaseKey(o -> o.keyUp);
+            ctx.waitTicks(5);
+            server.runCommand(String.format(java.util.Locale.ROOT, "tp @p %.3f %.3f %.3f %.2f %.2f", spot[0], spot[1], spot[2], spot[3], spot[4]));
+            ctx.waitTicks(5);
+            int entitiesAfter = ctx.computeOnClient(mc -> {
+                int n = 0;
+                for (var e : mc.level.entitiesForRendering()) n++;
+                return n;
+            });
+            check(entitiesAfter == entitiesBefore, "no extra entity is created");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("player_model"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-player-model");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var m = module("player_model");
+                for (var st : m.settings()) st.reset();
+                m.setEnabled(false);
+            });
+        }
+
+        // --- Health Indicators: a visible, hurt mob gets an indicator; a wall hides it.
+        {
+            server.runCommand("execute as @p at @s run tp @s ~ ~ ~ 0 0");
+            server.runCommand("execute as @p at @s run fill ~-3 ~ ~-1 ~3 ~3 ~6 minecraft:air");
+            server.runCommand("execute as @p at @s run fill ~-3 ~-1 ~-1 ~3 ~-1 ~6 minecraft:grass_block");
+            server.runCommand("execute as @p at @s run summon minecraft:pig ~ ~ ~3 {NoAI:1b,Tags:[\"cbhealth\"]}");
+            server.runCommand("execute as @e[tag=cbhealth] run damage @s 3 minecraft:generic");
+            ctx.runOnClient(mc -> module("health_indicators").setEnabled(true));
+            ctx.waitTicks(10);
+            System.out.println("[health test] " + ctx.computeOnClient(mc -> {
+                StringBuilder b = new StringBuilder();
+                for (var en : mc.level.entitiesForRendering()) {
+                    if (en instanceof net.minecraft.world.entity.animal.Animal a) {
+                        b.append(a.getType()).append(" d=").append(String.format("%.1f", Math.sqrt(a.distanceToSqr(mc.player))))
+                                .append(" los=").append(mc.player.hasLineOfSight(a)).append(" hp=").append(a.getHealth()).append("; ");
+                    }
+                }
+                return b.toString();
+            }));
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.HealthIndicators) module("health_indicators")).shownCount()) >= 1,
+                    "the pig in front gets an indicator");
+            ctx.takeScreenshot("cobalmoon-health-hearts");
+            ctx.runOnClient(mc -> {
+                var m = module("health_indicators");
+                m.setting("custom_color").fromJson(true);
+                m.setting("heart_size").fromJson(1.5);
+            });
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-health-hearts-color");
+            ctx.runOnClient(mc -> {
+                var m = module("health_indicators");
+                m.setting("custom_color").fromJson(false);
+                m.setting("heart_size").fromJson(1.0);
+            });
+            ctx.runOnClient(mc -> module("health_indicators").setting("style").fromJson("NUMBERS"));
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-health-numbers");
+            server.runCommand("execute as @p at @s run fill ~-2 ~ ~2 ~2 ~2 ~2 minecraft:stone");
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.HealthIndicators) module("health_indicators")).shownCount()) == 0,
+                    "a wall between: no indicator");
+            server.runCommand("execute as @p at @s run fill ~-2 ~ ~2 ~2 ~2 ~2 minecraft:air");
+            server.runCommand("kill @e[tag=cbhealth]");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("health_indicators"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-health");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var m = module("health_indicators");
+                for (var st : m.settings()) st.reset();
+                m.setEnabled(false);
+            });
+        }
+
+        // --- Replay Mod: FFmpeg (downloaded once into the test folder), an instant replay clip and a full recording.
+        {
+            var rm = ctx.computeOnClient(mc -> (dev.cobalmoon.core.modules.ReplayModule) module("replay_mod"));
+            var ff = rm.ffmpeg();
+            ctx.waitFor(mc -> ff.state() != dev.cobalmoon.core.replay.Ffmpeg.State.DOWNLOADING, 600);
+            if (ff.state() != dev.cobalmoon.core.replay.Ffmpeg.State.READY) {
+                Thread t = new Thread(() -> ff.download(""));
+                t.start();
+                ctx.waitFor(mc -> ff.state() != dev.cobalmoon.core.replay.Ffmpeg.State.DOWNLOADING
+                        && ff.state() != dev.cobalmoon.core.replay.Ffmpeg.State.MISSING, 20 * 60 * 8);
+            }
+            System.out.println("[replay test] ffmpeg=" + ff.state() + " encoder=" + ff.encoder() + " error=" + ff.error() + " at " + ff.executable());
+            check(ff.state() == dev.cobalmoon.core.replay.Ffmpeg.State.READY, "FFmpeg is ready: " + ff.error());
+            java.nio.file.Path out = ctx.computeOnClient(mc -> rm.outputDir());
+            ctx.runOnClient(mc -> {
+                rm.setEnabled(true);
+                rm.setting("buffer").fromJson(true);
+                rm.setting("buffer_seconds").fromJson(10);
+            });
+            ctx.waitTicks(20 * 7);
+            check(ctx.computeOnClient(mc -> rm.ringRecorder() != null && rm.ringRecorder().frames() > 60), "the buffer is recording");
+            ctx.takeScreenshot("cobalmoon-replay-buffer");
+            ctx.runOnClient(mc -> rm.saveClip());
+            ctx.runOnClient(mc -> rm.startFull());
+            ctx.waitTicks(20 * 4);
+            ctx.runOnClient(mc -> rm.stopFull(true));
+            ctx.waitTicks(20 * 4);
+            java.util.List<java.nio.file.Path> videos;
+            try (var files = java.nio.file.Files.list(out)) {
+                videos = files.filter(f -> f.toString().endsWith(".mp4")).sorted().toList();
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException(e);
+            }
+            System.out.println("[replay test] videos=" + videos);
+            check(videos.stream().anyMatch(f -> f.getFileName().toString().contains("_clip")), "a clip was saved");
+            check(videos.stream().anyMatch(f -> f.getFileName().toString().contains("_recording")), "a full recording was saved");
+            for (var v : videos) {
+                try {
+                    Process pr = new ProcessBuilder(ff.executable().toString(), "-v", "error", "-i", v.toString(), "-f", "null", "-")
+                            .redirectErrorStream(true).start();
+                    String log = new String(pr.getInputStream().readAllBytes());
+                    pr.waitFor();
+                    check(pr.exitValue() == 0 && v.toFile().length() > 10_000, "video decodes: " + v.getFileName() + " " + log);
+                    Process fr = new ProcessBuilder(ff.executable().toString(), "-v", "error", "-y", "-sseof", "-1", "-i", v.toString(),
+                            "-frames:v", "1", v.resolveSibling(v.getFileName() + ".png").toString()).redirectErrorStream(true).start();
+                    fr.getInputStream().readAllBytes();
+                    fr.waitFor();
+                } catch (java.io.IOException | InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(rm);
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-replay");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                for (var st : rm.settings()) st.reset();
+                rm.setEnabled(false);
+            });
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
         int savedAccent = ctx.computeOnClient(mc -> {
