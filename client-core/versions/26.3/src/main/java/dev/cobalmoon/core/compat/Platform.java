@@ -222,6 +222,21 @@ public final class Platform {
     }
 
     /** Whether the keyboard key bound to {@code key} is physically held (also inside screens, where key bindings pause). */
+    /** Adds a widget (drawn and clickable) to a screen that has just been set up. */
+    public static void addWidget(net.minecraft.client.gui.screens.Screen screen, net.minecraft.client.gui.components.AbstractWidget w) {
+        net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(screen).add(w);
+    }
+
+    /** Inventory Tweaks: puts the (free) cursor at (x, y) in window pixels. */
+    public static void moveCursor(double x, double y) {
+        com.mojang.blaze3d.platform.InputConstants.releaseMouse(net.minecraft.client.Minecraft.getInstance().getWindow(), x, y);
+    }
+
+    /** Whether F3 (Minecraft's debug key) is held right now. */
+    public static boolean isF3Down() {
+        return com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
+    }
+
     public static boolean isPhysicalKeyDown(net.minecraft.client.KeyMapping key) {
         int code = dev.cobalmoon.core.modules.ShulkerTooltips.keyCode(key);
         if (code < 0 || key.saveString().startsWith("key.mouse")) return false;

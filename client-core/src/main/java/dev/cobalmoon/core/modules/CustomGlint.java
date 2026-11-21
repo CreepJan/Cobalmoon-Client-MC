@@ -109,6 +109,9 @@ public final class CustomGlint extends Module {
             b.setHidden(true);
             kinds.put(k, b);
         }
+        setting(new InfoSetting("pots_title", () -> Tr.of("cobalmoon.glint.pots_title")));
+        shinyPots = setting(new BooleanSetting("shiny_pots", "cobalmoon.glint.shiny_pots", false));
+        setting(new InfoSetting("pots_info", () -> Tr.of("cobalmoon.glint.pots_info")));
         allItems.onChange(v -> kinds.values().forEach(b -> b.setHidden(v)));
         kinds.values().forEach(b -> b.setHidden(allItems.get()));
         main = new Hand(InteractionHand.MAIN_HAND, "main_");
@@ -117,6 +120,17 @@ public final class CustomGlint extends Module {
     }
 
     public static CustomGlint module() { return instance; }
+
+    /** Shiny Pots: potions get Minecraft's enchantment shine everywhere (inventory, hotbar, hand, ground). */
+    private BooleanSetting shinyPots;
+
+    /** Whether a potion is drawn with the shine (only its look; the potion is not changed). */
+    public static boolean shinyPot(ItemStack stack) {
+        CustomGlint m = instance;
+        if (m == null || !m.isEnabled() || m.shinyPots == null || !m.shinyPots.get()) return false;
+        return stack.is(net.minecraft.world.item.Items.POTION) || stack.is(net.minecraft.world.item.Items.SPLASH_POTION)
+                || stack.is(net.minecraft.world.item.Items.LINGERING_POTION);
+    }
 
     public Hand hand(InteractionHand h) { return h == InteractionHand.MAIN_HAND ? main : off; }
 

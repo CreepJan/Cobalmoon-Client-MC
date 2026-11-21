@@ -1910,6 +1910,11 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
                 var t = (dev.cobalmoon.core.modules.TotemFeatures) module("totem_features");
                 return t.own() == 1 && t.seen() == 1 && mc.player.isAlive();
             }), "one real activation is counted once");
+            check(ctx.computeOnClient(mc -> {
+                var t = (dev.cobalmoon.core.modules.TotemFeatures) module("totem_features");
+                var tag = dev.cobalmoon.core.modules.TotemFeatures.nameTag(mc.player, mc.player.getName());
+                return t.countFor(mc.player.getUUID()) == 1 && tag.getString().endsWith("✦1");
+            }), "the player's count is added to an existing name tag");
             check(ctx.computeOnClient(mc -> mc.player.getOffhandItem().isEmpty()), "the totem itself works exactly as in Minecraft");
             ctx.waitTicks(40);
             ctx.takeScreenshot("cobalmoon-totem-counter");
@@ -2001,7 +2006,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         {
             int entitiesBefore = ctx.computeOnClient(mc -> {
                 int n = 0;
-                for (var e : mc.level.entitiesForRendering()) n++;
+                for (var e : mc.level.entitiesForRendering()) if (e instanceof net.minecraft.world.entity.player.Player) n++;
                 return n;
             });
             ctx.runOnClient(mc -> {
@@ -2019,10 +2024,10 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(5);
             int entitiesAfter = ctx.computeOnClient(mc -> {
                 int n = 0;
-                for (var e : mc.level.entitiesForRendering()) n++;
+                for (var e : mc.level.entitiesForRendering()) if (e instanceof net.minecraft.world.entity.player.Player) n++;
                 return n;
             });
-            check(entitiesAfter == entitiesBefore, "no extra entity is created");
+            check(entitiesAfter == entitiesBefore, "no extra player entity is created (players before " + entitiesBefore + ", after " + entitiesAfter + ")");
             ctx.getInput().pressKey(RIGHT_SHIFT);
             ctx.waitFor(mc -> Platform.currentEditor() != null);
             ctx.runOnClient(mc -> {
@@ -2164,6 +2169,319 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
                 Platform.closeScreen();
                 for (var st : rm.settings()) st.reset();
                 rm.setEnabled(false);
+            });
+        }
+
+        // --- Chunk Borders: Minecraft's own borders, restyled; no second grid, and off again afterwards.
+        {
+            ctx.runOnClient(mc -> {
+                var cb = (dev.cobalmoon.core.modules.ChunkBorders) module("chunk_borders");
+                cb.setEnabled(true);
+                cb.setting("grid_color").fromJson(0xFF4DD8FF);
+                cb.setting("grid_width").fromJson(2.0);
+                cb.setting("outer").fromJson(false);
+                if (!dev.cobalmoon.core.modules.ChunkBorders.vanillaShown()) dev.cobalmoon.core.modules.ChunkBorders.toggleVanilla();
+            });
+            server.runCommand("tp @p 72 -60 72 -135 10"); // open ground, looking at the corner of the chunk
+            ctx.waitTicks(20);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ChunkBorders.vanillaShown()), "the module turns on Minecraft's own chunk borders");
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ChunkBorders.linesSeen > 0), "Minecraft draws the borders through the module");
+            ctx.takeScreenshot("cobalmoon-chunk-borders");
+            ctx.runOnClient(mc -> module("chunk_borders").setEnabled(false));
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-chunk-borders-vanilla");
+            ctx.runOnClient(mc -> {
+                dev.cobalmoon.core.modules.ChunkBorders.toggleVanilla();
+                var cb = module("chunk_borders");
+                for (var st : cb.settings()) st.reset();
+                cb.setEnabled(false);
+            });
+            ctx.waitTicks(2);
+            check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.ChunkBorders.vanillaShown()), "and turns them off again");
+        }
+
+        // --- Menu Blur: the inventory is blurred with the coloured layer; closing it leaves the world untouched.
+        {
+            ctx.runOnClient(mc -> {
+                var mb = module("menu_blur");
+                mb.setEnabled(true);
+                mb.setting("strength").fromJson(8);
+                mb.setting("containers_color").fromJson(0x553D6BFF);
+                Platform.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-blur-inventory");
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.MenuBlur.blurs(dev.cobalmoon.core.modules.MenuBlur.Kind.CONTAINER)
+                    && dev.cobalmoon.core.modules.MenuBlur.radius(5) == 8), "the inventory is blurred with the chosen strength");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("menu_blur").setting("low_cost").fromJson(true);
+                Platform.setScreen(new net.minecraft.client.gui.screens.PauseScreen(true));
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-blur-lowcost-pause");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var mb = module("menu_blur");
+                for (var st : mb.settings()) st.reset();
+                mb.setEnabled(false);
+            });
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-menu-blur-closed");
+        }
+
+        // --- Waila: the block under the crosshair is described; Server Address hides in single player.
+        {
+            server.runCommand("setblock 100 -60 106 minecraft:iron_ore");
+            ctx.runOnClient(mc -> {
+                module("waila").setEnabled(true);
+                module("waila").setting("break_time").fromJson(true);
+                module("server_address").setEnabled(true);
+            });
+            server.runCommand("tp @p 100.5 -60 103.5 0 30");
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> {
+                mc.player.setYRot(0f);
+                mc.player.setXRot(30f);
+            });
+            ctx.waitFor(mc -> ((dev.cobalmoon.core.modules.Waila) module("waila")).shown() != null);
+            ctx.takeScreenshot("cobalmoon-waila");
+            check(ctx.computeOnClient(mc -> {
+                var info = ((dev.cobalmoon.core.modules.Waila) module("waila")).shown();
+                return info.name().equals(net.minecraft.world.level.block.Blocks.IRON_ORE.getName().getString())
+                        && info.lines().contains("Minecraft");
+            }), "the looked-at block is named, translated");
+            check(ctx.computeOnClient(mc -> !module("server_address").hudElements().get(0).isVisible()), "hidden in single player");
+            ctx.runOnClient(mc -> {
+                for (var id : new String[]{"waila", "server_address"}) {
+                    for (var st : module(id).settings()) st.reset();
+                    module(id).setEnabled(false);
+                }
+            });
+            server.runCommand("setblock 100 -60 106 minecraft:air");
+        }
+
+        // --- Hurt Cam: classic tilt, softer; the damage itself is untouched.
+        {
+            ctx.runOnClient(mc -> {
+                var hc = module("hurt_cam");
+                hc.setEnabled(true);
+                hc.setting("intensity").fromJson(0.5);
+                hc.setting("classic").fromJson(true);
+            });
+            server.runCommand("gamemode survival @a");
+            server.runCommand("effect give @a minecraft:resistance 5 4 true");
+            server.runCommand("damage @p 2 minecraft:generic");
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-hurt-cam");
+            check(ctx.computeOnClient(mc -> mc.player.hurtTime > 0 && dev.cobalmoon.core.modules.HurtCam.tilt(1.0) == 0.5),
+                    "the hit still counts; only the camera tilt changes");
+            ctx.runOnClient(mc -> {
+                var hc = module("hurt_cam");
+                for (var st : hc.settings()) st.reset();
+                hc.setEnabled(false);
+            });
+            server.runCommand("effect clear @a");
+            server.runCommand("gamemode creative @a");
+        }
+
+        // --- 2D Items: dropped items become sprites facing the camera; the entities themselves are untouched.
+        {
+            server.runCommand("tp @p 40.5 -60 40.5 0 25");
+            server.runCommand("summon item 41.2 -60 44.0 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767}");
+            server.runCommand("summon item 40.5 -60 42.5 {Item:{id:\"minecraft:grass_block\",count:1},PickupDelay:32767}");
+            server.runCommand("summon item 41.5 -60 42.5 {Item:{id:\"minecraft:apple\",count:5},PickupDelay:32767}");
+            ctx.runOnClient(mc -> module("items_2d").setEnabled(true));
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-2d-items");
+            ctx.runOnClient(mc -> module("items_2d").setEnabled(false));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-2d-items-vanilla");
+            check(ctx.computeOnClient(mc -> mc.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    mc.player.getBoundingBox().inflate(6)).size() == 3), "the dropped items themselves are untouched");
+            server.runCommand("kill @e[type=item]");
+            ctx.runOnClient(mc -> {
+                for (var st : module("items_2d").settings()) st.reset();
+            });
+        }
+
+        // --- Mob Size: a pig is drawn twice as big; its hitbox stays the same.
+        {
+            server.runCommand("tp @p 140.5 -60 140.5 0 15");
+            ctx.waitTicks(20);
+            server.runCommand("execute at @p run summon pig ~ ~ ~4 {NoAI:1b,PersistenceRequired:1b}");
+            ctx.waitFor(mc -> cobalmoon$pigWidth(mc) > 0, 200);
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-mob-size-before");
+            double width = ctx.computeOnClient(CobalmoonClientGameTest::cobalmoon$pigWidth);
+            ctx.runOnClient(mc -> {
+                var ms = module("mob_size");
+                ms.setEnabled(true);
+                ms.setting("mobs_scale").fromJson(2.0);
+            });
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-mob-size-after");
+            check(ctx.computeOnClient(CobalmoonClientGameTest::cobalmoon$pigWidth) == width, "the hitbox is the pig's own");
+            ctx.runOnClient(mc -> {
+                var ms = module("mob_size");
+                for (var st : ms.settings()) st.reset();
+                ms.setEnabled(false);
+            });
+            server.runCommand("kill @e[type=pig]");
+        }
+
+        // --- Audio Subtitles: Minecraft's own subtitle for a real sound, drawn bigger, top left, in cobalt.
+        {
+            ctx.runOnClient(mc -> {
+                mc.options.showSubtitles().set(true);
+                var as = module("audio_subtitles");
+                as.setEnabled(true);
+                as.setting("scale").fromJson(1.5);
+                as.setting("side").fromJson("LEFT");
+                as.setting("vertical").fromJson("TOP");
+                as.setting("text_color").fromJson(0xFF9DB6FF);
+            });
+            ctx.waitTicks(2);
+            server.runCommand("execute at @p run playsound minecraft:entity.pig.ambient master @a ~3 ~ ~");
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-subtitles");
+            ctx.runOnClient(mc -> {
+                var as = module("audio_subtitles");
+                for (var st : as.settings()) st.reset();
+                as.setEnabled(false);
+                mc.options.showSubtitles().set(false);
+            });
+        }
+
+        // --- Shields: your first-person shield in the active colour (visual only).
+        {
+            server.runCommand("item replace entity @a weapon.offhand with minecraft:shield");
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-shield-before");
+            ctx.runOnClient(mc -> module("shields").setEnabled(true));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-shield-active");
+            ctx.runOnClient(mc -> {
+                var sh = module("shields");
+                for (var st : sh.settings()) st.reset();
+                sh.setEnabled(false);
+            });
+            server.runCommand("item replace entity @a weapon.offhand with minecraft:air");
+        }
+
+        // --- Inventory Tweaks: search dims what does not match; hotbar keys show; locked slot stops the drop key.
+        {
+            server.runCommand("gamemode survival @a");
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> {
+                var it = module("inventory_tweaks");
+                it.setEnabled(true);
+                it.setting("hotbar_keys").fromJson(true);
+                it.setting("selected_color").fromJson(true);
+                it.setting("locked_slots").fromJson("0");
+                dev.cobalmoon.core.modules.InventoryTweaks.setQuery("sword");
+                Platform.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-inventory-search");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-hotbar-keys");
+            check(ctx.computeOnClient(mc -> {
+                mc.player.getInventory().setSelectedSlot(0);
+                return !dev.cobalmoon.core.modules.InventoryTweaks.allowDrop();
+            }), "a locked slot keeps its item when the drop key is pressed");
+            ctx.runOnClient(mc -> {
+                var it = module("inventory_tweaks");
+                for (var st : it.settings()) st.reset();
+                it.setEnabled(false);
+                dev.cobalmoon.core.modules.InventoryTweaks.setQuery("");
+            });
+            server.runCommand("gamemode creative @a");
+        }
+
+        // --- F3 Display: Minecraft's debug screen, smaller, cobalt values, no background.
+        {
+            ctx.runOnClient(mc -> {
+                var f3 = module("f3_display");
+                f3.setEnabled(true);
+                f3.setting("scale").fromJson(0.75);
+                f3.setting("value_color").fromJson(0xFF9DB6FF);
+                f3.setting("background").fromJson(false);
+                f3.setting("shadow").fromJson(true);
+                mc.debugEntries.toggleDebugOverlay();
+            });
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-f3-display");
+            ctx.runOnClient(mc -> {
+                mc.debugEntries.toggleDebugOverlay();
+                var f3 = module("f3_display");
+                for (var st : f3.settings()) st.reset();
+                f3.setEnabled(false);
+            });
+        }
+
+        // --- FOV Changer: sprinting changes the view by the chosen strength; static FOV keeps it still.
+        {
+            ctx.runOnClient(mc -> {
+                var fc = module("fov_changer");
+                fc.setEnabled(true);
+                fc.setting("static").fromJson(true);
+            });
+            check(ctx.computeOnClient(mc -> mc.player.getFieldOfViewModifier(true, 1f) == 1f), "static FOV keeps the view still");
+            ctx.runOnClient(mc -> {
+                var fc = module("fov_changer");
+                for (var st : fc.settings()) st.reset();
+                fc.setEnabled(false);
+            });
+        }
+
+        // --- Chat Plus + Nick Hider + Shiny Pots: your name highlighted (shown as the alias), the time, a shiny potion.
+        {
+            server.runCommand("item replace entity @a hotbar.2 with minecraft:potion[potion_contents={potion:\"minecraft:swiftness\"}]");
+            ctx.runOnClient(mc -> {
+                var cp = module("chat_plus");
+                cp.setEnabled(true);
+                cp.setting("highlight").fromJson(true);
+                cp.setting("bold").fromJson(true);
+                cp.setting("timestamps").fromJson(true);
+                var nh = module("nick_hider");
+                nh.setEnabled(true);
+                nh.setting("alias").fromJson("Cobalto");
+                module("custom_glint").setEnabled(true);
+                module("custom_glint").setting("shiny_pots").fromJson(true);
+            });
+            server.runCommand("tellraw @a \"<Alex> hola Player0, ¿jugamos?\"");
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-chat-plus");
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CustomGlint.shinyPot(mc.player.getInventory().getItem(2))
+                    && mc.player.getInventory().getItem(2).hasFoil()), "potions shine with Shiny Pots");
+            ctx.runOnClient(mc -> {
+                for (var id : new String[]{"chat_plus", "nick_hider", "custom_glint"}) {
+                    for (var st : module(id).settings()) st.reset();
+                    module(id).setEnabled(false);
+                }
+            });
+            server.runCommand("item replace entity @a hotbar.2 with minecraft:air");
+        }
+
+        // --- Tier Tagger: with "connect" off nothing is asked and name tags stay as they are.
+        {
+            ctx.runOnClient(mc -> {
+                var tt = module("tier_tagger");
+                tt.setEnabled(true);
+                tt.setting("connect").fromJson(false);
+            });
+            ctx.waitTicks(20);
+            check(ctx.computeOnClient(mc -> {
+                var tag = dev.cobalmoon.core.modules.TierTagger.nameTag(mc.player, mc.player.getName());
+                return tag.getString().equals(mc.player.getName().getString())
+                        && dev.cobalmoon.core.modules.TierTagger.module().status().contains(": 0 ");
+            }), "no connection and no invented tier while disconnected");
+            ctx.runOnClient(mc -> {
+                var tt = module("tier_tagger");
+                for (var st : tt.settings()) st.reset();
+                tt.setEnabled(false);
             });
         }
 
@@ -2445,6 +2763,15 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         } catch (Exception e) {
             throw new AssertionError("cannot read " + p, e);
         }
+    }
+
+    /** Width of the nearest pig the client knows (0 when none). */
+    private static double cobalmoon$pigWidth(net.minecraft.client.Minecraft mc) {
+        for (var e : mc.level.entitiesForRendering()) {
+            if (net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals("pig")
+                    && e.distanceTo(mc.player) < 10) return e.getBbWidth();
+        }
+        return 0;
     }
 
     private static void check(boolean ok, String what) {

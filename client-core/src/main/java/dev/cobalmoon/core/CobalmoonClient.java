@@ -158,6 +158,23 @@ public final class CobalmoonClient implements ClientModInitializer {
         brightness.linkGammaUtils(gamma);
         modules.register(new dev.cobalmoon.core.modules.TotemFeatures());
         modules.register(new dev.cobalmoon.core.modules.CustomFog());
+        dev.cobalmoon.core.modules.ChunkBorders chunkBorders = modules.register(new dev.cobalmoon.core.modules.ChunkBorders());
+        modules.register(new dev.cobalmoon.core.modules.MenuBlur());
+        modules.register(new dev.cobalmoon.core.modules.Waila());
+        modules.register(new dev.cobalmoon.core.modules.ServerAddress());
+        modules.register(new dev.cobalmoon.core.modules.HurtCam());
+        modules.register(new dev.cobalmoon.core.modules.TwoDItems());
+        modules.register(new dev.cobalmoon.core.modules.MobSize());
+        modules.register(new dev.cobalmoon.core.modules.Shields());
+        modules.register(new dev.cobalmoon.core.modules.F3Display());
+        modules.register(new dev.cobalmoon.core.modules.FovChanger());
+        modules.register(new dev.cobalmoon.core.modules.Cosmetics());
+        modules.register(new dev.cobalmoon.core.modules.ChatPlus());
+        modules.register(new dev.cobalmoon.core.modules.NickHider());
+        modules.register(new dev.cobalmoon.core.modules.TierTagger());
+        dev.cobalmoon.core.modules.InventoryTweaks invTweaks = modules.register(new dev.cobalmoon.core.modules.InventoryTweaks());
+        dev.cobalmoon.core.modules.InventoryTweaks.register();
+        dev.cobalmoon.core.modules.AudioSubtitles subtitles = modules.register(new dev.cobalmoon.core.modules.AudioSubtitles());
         modules.register(new dev.cobalmoon.core.modules.PlayerModel());
         dev.cobalmoon.core.modules.HealthIndicators health = modules.register(new dev.cobalmoon.core.modules.HealthIndicators());
         Platform.registerHealthIndicators();
@@ -188,6 +205,11 @@ public final class CobalmoonClient implements ClientModInitializer {
                 Platform.registerKey("key.cobalmoon.replay_clip", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()),
                 Platform.registerKey("key.cobalmoon.replay_pause", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
         shulker.bindKey(Platform.registerKey("key.cobalmoon.shulker_preview", com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT));
+        chunkBorders.bindKey(Platform.registerKey("key.cobalmoon.chunk_borders", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
+        subtitles.bindKey(Platform.registerKey("key.cobalmoon.subtitles_toggle", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
+        invTweaks.bindKey(Platform.registerKey("key.cobalmoon.slot_lock", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
+        var totems = dev.cobalmoon.core.modules.TotemFeatures.module();
+        if (totems != null) totems.bindKey(Platform.registerKey("key.cobalmoon.totem_reset", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
         Platform.registerTooltipPictures();
         gamma.bindKeys(
                 Platform.registerKey("key.cobalmoon.gamma_toggle", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()), // G is taken in 26.x
@@ -206,6 +228,8 @@ public final class CobalmoonClient implements ClientModInitializer {
             if (dmg != null) dmg.drawHud(c); // under the HUD elements, so it never covers them
             var hi = dev.cobalmoon.core.modules.HealthIndicators.module();
             if (hi != null) hi.drawHud(c);
+            var it = dev.cobalmoon.core.modules.InventoryTweaks.module();
+            if (it != null) it.drawHotbar(c);
             dev.cobalmoon.core.editor.FreeLookBadge.draw(c);
             for (HudElement e : modules.hudElements()) {
                 if (e.isVisible()) HudRenderer.render(e, c, false, t -> reportHudError(e, t));

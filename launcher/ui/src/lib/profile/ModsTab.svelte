@@ -209,6 +209,10 @@
           {busy === "preset" ? "Instalando…" : "Instalar preset PvP"}
         </button>
         <span class="hint">Sodium, Lithium, ImmediatelyFast, FerriteCore y EntityCulling, con sus dependencias.</span>
+        <button class="btn ghost small" disabled={!!busy || blocked} onclick={() => install(["@pvp-extras"], "extras")}>
+          {busy === "extras" ? "Instalando…" : "Añadir extras opcionales"}
+        </button>
+        <span class="hint">Bobby (muestra chunks que ya recibiste, sin pedir más al servidor) y Not Enough Animations (animaciones en tercera persona).</span>
       </div>
     {:else}
       <div class="list" role="list">
@@ -243,6 +247,10 @@
       <div class="foot">
         <button class="btn ghost small" disabled={!!busy || blocked} onclick={() => install(["@pvp-preset"], "preset")}>
           {busy === "preset" ? "Instalando…" : "Añadir preset PvP de rendimiento"}
+        </button>
+        <button class="btn ghost small" disabled={!!busy || blocked} onclick={() => install(["@pvp-extras"], "extras")}
+          title="Bobby y Not Enough Animations">
+          {busy === "extras" ? "Instalando…" : "Añadir extras opcionales"}
         </button>
       </div>
     {/if}

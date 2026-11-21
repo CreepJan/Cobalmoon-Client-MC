@@ -92,6 +92,12 @@ public final class TargetHud extends Module {
 
     public static TargetHud module() { return instance; }
 
+    /** Whether the card is showing a real target now. */
+    public static boolean showing() {
+        TargetHud m = instance;
+        return m != null && m.isEnabled() && m.visible;
+    }
+
     // ---- what is targeted ------------------------------------------------------------------------------
 
     /** Every client tick: keeps the health watch informed and refreshes the card from the targeted player. */

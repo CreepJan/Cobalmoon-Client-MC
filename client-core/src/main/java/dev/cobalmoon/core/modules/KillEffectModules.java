@@ -11,6 +11,7 @@ import dev.cobalmoon.api.module.Module;
 import dev.cobalmoon.api.setting.BooleanSetting;
 import dev.cobalmoon.api.setting.EnumSetting;
 import dev.cobalmoon.api.setting.NumberSetting;
+import dev.cobalmoon.api.setting.StringSetting;
 import dev.cobalmoon.core.ui.Tr;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -107,28 +108,90 @@ public final class KillEffectModules {
         }
     }
 
-    /** A sound of your choice on each kill. */
+    /**
+     * Kill Sounds: a sound of your choice when something you hit dies, one for players and one for mobs. A kill is what
+     * {@link Events.Kill} reports: an entity you hit in melee (confirmed by the server's hurt animation) that is then
+     * dying, so a critical hit never plays it and a crit sound (Crit Sounds) never stands in for it. Kills by bow, rod
+     * or thrown items are not reported reliably and minigame wins (BedWars…) are not something the server announces in
+     * a standard way, so there are no separate sounds for them. Sounds play only for you; nothing is sent.
+     *
+     * <p>A choice is {@code none}, a Cobalmoon sound ({@code kill:CRYSTAL}…), any sound of the game
+     * ({@code game:minecraft:entity.player.levelup}, resource packs included) or one of your own files imported in Crit
+     * Sounds ({@code file:name}, checked and kept in Cobalmoon's sounds folder). {@code legacy} keeps the old setting.
+     */
     public static final class Sound extends Module {
         public enum Kind { CRYSTAL, LEVEL_UP, ORB, BELL, FIREWORK, CUSTOM }
 
         private final EnumSetting<Kind> kind = setting(new EnumSetting<>("sound", "cobalmoon.setting.killsound.sound", Kind.CRYSTAL,
                 k -> AtmosphereModules.key("cobalmoon.killsound.", k)));
+        final StringSetting playerSound = setting(new StringSetting("player_sound", "cobalmoon.killsound.player", "legacy", 200));
+        final StringSetting mobSound = setting(new StringSetting("mob_sound", "cobalmoon.killsound.mob", "legacy", 200));
         private final NumberSetting volume = setting(new NumberSetting("volume", "cobalmoon.setting.hitsounds.volume", 0.8, 0.05, 1, 0.05));
         private final NumberSetting pitch = setting(new NumberSetting("pitch", "cobalmoon.setting.hitsounds.pitch", 1.0, 0.5, 2, 0.05));
         private final BooleanSetting playersOnly = setting(new BooleanSetting("players_only", "cobalmoon.setting.kill.players_only", true));
+        /** What the game-sound list in the panel is filtered by (only for choosing). */
+        public final StringSetting filter = setting(new StringSetting("sound_filter", "cobalmoon.killsound.filter", "", 48));
+
+        private static Sound instance;
 
         public Sound() {
             super("kill_sound", "cobalmoon.module.kill_sound", "cobalmoon.module.kill_sound.desc", Category.KILL_EFFECTS);
-            on(Events.Kill.class, e -> {
-                if (playersOnly.get() && !e.targetIsPlayer()) return;
-                play();
-            });
+            instance = this;
+            // the old single setting stays for profiles that use it; the panel shows the two new choices
+            kind.setHidden(true);
+            playersOnly.setHidden(true);
+            playerSound.setHidden(true);
+            mobSound.setHidden(true);
+            filter.setHidden(true);
+            on(Events.Kill.class, e -> playChoice(choiceFor(e.targetIsPlayer())));
         }
 
-        void play() {
+        public static Sound module() { return instance; }
+
+        public StringSetting target(boolean player) { return player ? playerSound : mobSound; }
+
+        /** The sound to play for a kill, resolving {@code legacy} to the old setting. Tested. */
+        String choiceFor(boolean player) {
+            String c = target(player).get();
+            if (!"legacy".equals(c)) return c;
+            if (!player && playersOnly.get()) return "none";
+            return "kill:" + kind.get().name();
+        }
+
+        /** What a choice is called in the panel. */
+        public String label(boolean player) {
+            String c = choiceFor(player);
+            if (c.equals("none")) return Tr.of("cobalmoon.killsound.none");
+            if (c.startsWith("kill:")) return Tr.of("cobalmoon.killsound." + c.substring(5).toLowerCase(java.util.Locale.ROOT));
+            if (c.startsWith("game:")) return c.substring(5);
+            if (c.startsWith("file:")) return "\u266a " + c.substring(5);
+            return c;
+        }
+
+        /** Plays a choice with the current volume and pitch (also the panel's test button). */
+        public void playChoice(String choice) {
+            if (choice == null || choice.equals("none")) return;
             var sounds = Minecraft.getInstance().getSoundManager();
             float p = pitch.get().floatValue(), v = volume.get().floatValue();
-            switch (kind.get()) {
+            if (choice.startsWith("file:")) {
+                var custom = CritSounds.sounds();
+                if (custom == null) return;
+                float master = Minecraft.getInstance().options.getFinalSoundSourceVolume(net.minecraft.sounds.SoundSource.MASTER);
+                custom.play(choice.substring(5), v * master, p);
+                return;
+            }
+            if (choice.startsWith("game:")) {
+                Identifier id = Identifier.tryParse(choice.substring(5));
+                if (id != null) sounds.play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id), p, v));
+                return;
+            }
+            Kind k;
+            try {
+                k = Kind.valueOf(choice.startsWith("kill:") ? choice.substring(5) : "CRYSTAL");
+            } catch (IllegalArgumentException e) {
+                k = Kind.CRYSTAL;
+            }
+            switch (k) {
                 case CRYSTAL -> {
                     sounds.play(SimpleSoundInstance.forUI(event("cobalmoon", "ui.menu_click"), p * 1.1f, v));
                     sounds.play(SimpleSoundInstance.forUI(event("cobalmoon", "ui.menu_chime"), p, v));
@@ -141,6 +204,18 @@ public final class KillEffectModules {
                 // Resource packs can replace it: assets/cobalmoon/sounds.json → "killsound.custom"
                 case CUSTOM -> sounds.play(SimpleSoundInstance.forUI(event("cobalmoon", "killsound.custom"), p, v));
             }
+        }
+
+        /** The game's sounds whose id contains {@code filter} (resource packs included), sorted, at most {@code max}. */
+        public static List<String> gameSounds(String filter, int max) {
+            String q = filter == null ? "" : filter.trim().toLowerCase(java.util.Locale.ROOT);
+            List<String> out = new java.util.ArrayList<>();
+            for (Identifier id : Minecraft.getInstance().getSoundManager().getAvailableSounds()) {
+                String s = id.toString();
+                if (q.isEmpty() || s.contains(q)) out.add(s);
+            }
+            java.util.Collections.sort(out);
+            return out.size() > max ? out.subList(0, max) : out;
         }
 
         private static SoundEvent event(String ns, String path) {

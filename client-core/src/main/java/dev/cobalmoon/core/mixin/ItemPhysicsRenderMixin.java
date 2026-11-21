@@ -33,6 +33,10 @@ abstract class ItemPhysicsRenderMixin {
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/item/ItemEntity;Lnet/minecraft/client/renderer/entity/state/ItemEntityRenderState;F)V",
             at = @At("TAIL"))
     private void cobalmoon$extract(ItemEntity entity, ItemEntityRenderState state, float partialTick, CallbackInfo ci) {
+        if (((dev.cobalmoon.core.modules.TwoDItems.State) state).cobalmoon$sprite()) {
+            ((ItemPhysics.State) state).cobalmoon$setPhysics(false, 0f, 0f); // 2D Items draws this one
+            return;
+        }
         ItemPhysics.extract(entity, (ItemPhysics.State) state, state.ageInTicks, state.bobOffset);
     }
 

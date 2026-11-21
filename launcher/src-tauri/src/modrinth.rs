@@ -15,8 +15,16 @@ use std::path::{Component, Path, PathBuf};
 
 pub const API: &str = "https://api.modrinth.com/v2";
 
-/// Mods of the one-click "PvP performance" preset (Modrinth slugs).
+/// Mods of the one-click "PvP performance" preset (Modrinth slugs). All client-side, all with Fabric builds for 26.3
+/// and 1.21.11 (checked on Modrinth). ModernFix has no build for either version yet, so it is not included.
 pub const PVP_PRESET: &[&str] = &["sodium", "lithium", "immediatelyfast", "ferrite-core", "entityculling"];
+
+/// Optional extras that are not about performance and are not covered by Cobalmoon's own modules: Bobby (keeps chunks
+/// the client already received and shows them past the server's view distance; it never asks for more) and Not Enough
+/// Animations (third-person animations). Not included, on purpose: Mod Menu (Cobalmoon's menu already lists modules),
+/// AppleSkin (Food Saturation covers it), In-Game Account Switcher (the launcher switches accounts and keeps tokens in
+/// the system keyring; that mod would store them in its own files) and tr7zw's library (no mod here requires it).
+pub const PVP_EXTRAS: &[&str] = &["bobby", "not-enough-animations"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

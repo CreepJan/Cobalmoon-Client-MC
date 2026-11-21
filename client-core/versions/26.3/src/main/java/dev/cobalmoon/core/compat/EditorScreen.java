@@ -47,7 +47,7 @@ public final class EditorScreen extends Screen {
     @Override
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         if (editor.panelsVisible() && editor.replay() == null
-                && !editor.menu().clearView()) extractBlurredBackground(g); // the sky stays sharp while you change it
+                && !editor.menu().clearView() && dev.cobalmoon.core.modules.MenuBlur.blursClientMenu()) extractBlurredBackground(g); // the sky stays sharp while you change it
     }
 
     @Override

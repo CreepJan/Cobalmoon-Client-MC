@@ -35,7 +35,7 @@ public final class EditorScreen extends Screen {
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
         // The client menu sits on the softly blurred world; the layout view keeps the game sharp to place the HUD.
         if (editor.panelsVisible() && editor.replay() == null
-                && !editor.menu().clearView()) renderBlurredBackground(g); // the sky stays sharp while you change it
+                && !editor.menu().clearView() && dev.cobalmoon.core.modules.MenuBlur.blursClientMenu()) renderBlurredBackground(g); // the sky stays sharp while you change it
     }
 
     @Override

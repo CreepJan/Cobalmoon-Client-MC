@@ -13,13 +13,19 @@ import dev.cobalmoon.api.setting.BooleanSetting;
 import dev.cobalmoon.api.setting.ColorSetting;
 import dev.cobalmoon.api.setting.NumberSetting;
 import dev.cobalmoon.core.ui.Tr;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.particle.SimpleAnimatedParticle;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -34,6 +40,12 @@ public final class TotemFeatures extends Module {
     private static TotemFeatures instance;
 
     final BooleanSetting counter = setting(new BooleanSetting("counter", "cobalmoon.totem.counter", true));
+    final BooleanSetting others = setting(new BooleanSetting("count_others", "cobalmoon.totem.count_others", true));
+    final BooleanSetting hudList = setting(new BooleanSetting("hud_list", "cobalmoon.totem.hud_list", true));
+    final NumberSetting listRows = setting(new NumberSetting("list_rows", "cobalmoon.totem.list_rows", 5, 1, 10, 1));
+    final BooleanSetting nametag = setting(new BooleanSetting("nametag", "cobalmoon.totem.nametag", true));
+    final BooleanSetting nametagSelf = setting(new BooleanSetting("nametag_self", "cobalmoon.totem.nametag_self", true));
+    final ColorSetting nametagColor = setting(new ColorSetting("nametag_color", "cobalmoon.totem.nametag_color", 0xFFFFC94D));
 
     final BooleanSetting particles = setting(new BooleanSetting("particles", "cobalmoon.totem.particles", true));
     final BooleanSetting ownParticles = setting(new BooleanSetting("own_particles", "cobalmoon.totem.own_particles", true));
@@ -52,12 +64,23 @@ public final class TotemFeatures extends Module {
     final NumberSetting animY = setting(new NumberSetting("anim_y", "cobalmoon.totem.anim_y", 0, -1, 1, 0.05));
 
     private int own, seen;
+    /** Activations seen per player this session, and the last name each one had. */
+    private final Map<UUID, Integer> perPlayer = new HashMap<>();
+    private final Map<UUID, String> names = new HashMap<>();
+    private KeyMapping resetKey;
 
     public TotemFeatures() {
         super("totem_features", "cobalmoon.module.totem_features", "cobalmoon.module.totem_features.desc", Category.VISUAL);
         instance = this;
         on(Events.ServerJoin.class, e -> resetCounts());
         on(Events.ServerLeave.class, e -> resetCounts());
+        on(Events.ClientTick.class, e -> {
+            if (resetKey != null) while (resetKey.consumeClick()) if (isEnabled()) {
+                resetCounts();
+                dev.cobalmoon.core.compat.Platform.overlayMessage(Component.literal(Tr.of("cobalmoon.totem.reset_done")));
+            }
+        });
+        for (var st : List.of(counter, others, hudList, nametag)) st.onChange(v -> refresh());
         particles.onChange(v -> refresh());
         customColors.onChange(v -> refresh());
         gradient.onChange(v -> refresh());
@@ -71,12 +94,18 @@ public final class TotemFeatures extends Module {
 
             @Override
             protected List<String> lines(boolean preview) {
-                return List.of(labeled(Tr.of("cobalmoon.totem.counter_label"), Tr.of("cobalmoon.totem.counter_value", own, seen)));
+                return counterLines(preview);
             }
         });
     }
 
     private void refresh() {
+        others.setHidden(false);
+        hudList.setHidden(!others.get() || !counter.get());
+        listRows.setHidden(!others.get() || !counter.get() || !hudList.get());
+        nametag.setHidden(!others.get());
+        nametagSelf.setHidden(!others.get() || !nametag.get());
+        nametagColor.setHidden(!others.get() || !nametag.get());
         boolean p = particles.get();
         for (var s : new dev.cobalmoon.api.setting.Setting<?>[]{ownParticles, size, minLife, maxLife, customColors}) s.setHidden(!p);
         colorA.setHidden(!p || !customColors.get());
@@ -91,7 +120,7 @@ public final class TotemFeatures extends Module {
 
     /** The panel's sections: counter, particles, appearance. */
     public List<List<dev.cobalmoon.api.setting.Setting<?>>> sections() {
-        return List.of(List.of(counter),
+        return List.of(List.of(counter, others, hudList, listRows, nametag, nametagSelf, nametagColor),
                 List.of(particles, ownParticles, size, minLife, maxLife, customColors, colorA, gradient, colorB),
                 List.of(handScale, animation, animScale, animX, animY));
     }
@@ -99,6 +128,71 @@ public final class TotemFeatures extends Module {
     public void resetCounts() {
         own = 0;
         seen = 0;
+        perPlayer.clear();
+        names.clear();
+    }
+
+    public void bindKey(KeyMapping k) { resetKey = k; }
+
+    public KeyMapping key() { return resetKey; }
+
+    /** Activations seen for one player this session (0 when none). */
+    public int countFor(UUID id) { return perPlayer.getOrDefault(id, 0); }
+
+    /** The HUD lines: your count and what you have seen, then the players with the most activations. */
+    List<String> counterLines(boolean preview) {
+        List<String> out = new ArrayList<>();
+        if (!others.get()) {
+            out.add(labelLine(Tr.of("cobalmoon.totem.counter_label"), Tr.of("cobalmoon.totem.counter_own", own)));
+            return out;
+        }
+        out.add(labelLine(Tr.of("cobalmoon.totem.counter_label"), Tr.of("cobalmoon.totem.counter_value", own, seen)));
+        if (!hudList.get()) return out;
+        List<Map.Entry<String, Integer>> rows = preview && perPlayer.isEmpty()
+                ? List.of(Map.entry("Steve", 3), Map.entry("Alex", 1))
+                : topPlayers(perPlayer, names, Minecraft.getInstance().player == null ? null : Minecraft.getInstance().player.getUUID(),
+                        listRows.intValue());
+        for (var r : rows) out.add(labelLine(r.getKey(), String.valueOf(r.getValue())));
+        return out;
+    }
+
+    private static String labelLine(String label, String value) {
+        return label + TextHudElement.LABEL_SEPARATOR + value;
+    }
+
+    /** The other players with the most activations, most first (ties by name), at most {@code max}. Tested. */
+    static List<Map.Entry<String, Integer>> topPlayers(Map<UUID, Integer> counts, Map<UUID, String> names, UUID self, int max) {
+        List<Map.Entry<String, Integer>> rows = new ArrayList<>();
+        for (var e : counts.entrySet()) {
+            if (e.getKey().equals(self) || e.getValue() <= 0) continue;
+            rows.add(Map.entry(names.getOrDefault(e.getKey(), "?"), e.getValue()));
+        }
+        rows.sort((a, b) -> a.getValue().equals(b.getValue()) ? a.getKey().compareToIgnoreCase(b.getKey()) : b.getValue() - a.getValue());
+        return rows.size() > max ? rows.subList(0, max) : rows;
+    }
+
+    /** Records one activation (tested without a game). */
+    void record(UUID id, String name, boolean self) {
+        seen++;
+        if (self) own++;
+        if (id != null) {
+            perPlayer.merge(id, 1, Integer::sum);
+            if (name != null) names.put(id, name);
+        }
+    }
+
+    /**
+     * The name tag of a player with the count added ("Steve ✦2"), when the option is on and that player has used a
+     * totem this session. Only an existing name tag gets it: none is made visible that Minecraft would hide.
+     */
+    public static Component nameTag(Entity entity, Component tag) {
+        TotemFeatures m = instance;
+        if (tag == null || m == null || !m.isEnabled() || !m.others.get() || !m.nametag.get()) return tag;
+        if (!(entity instanceof net.minecraft.world.entity.player.Player p)) return tag;
+        if (!m.nametagSelf.get() && p == Minecraft.getInstance().player) return tag;
+        int n = m.countFor(p.getUUID());
+        if (n <= 0) return tag;
+        return tag.copy().append(Component.literal(" \u2726" + n).withColor(m.nametagColor.get() & 0xFFFFFF));
     }
 
     public int own() { return own; }
@@ -119,16 +213,17 @@ public final class TotemFeatures extends Module {
     // ---- hooks ---------------------------------------------------------------------------------------------
 
     /**
-     * A totem activation the server reported for {@code entity} (counted whether or not the module is on, shown when
-     * it is). Returns whether its particles should be drawn.
+     * A totem activation the server reported for {@code entity}. Counted only while the module is on (and, for other
+     * players, while "count others" is on). Returns whether its particles should be drawn.
      */
     public static boolean activation(Entity entity) {
         TotemFeatures m = instance;
-        if (m == null) return true;
+        if (m == null || !m.isEnabled()) return true;
         boolean self = entity == Minecraft.getInstance().player;
-        m.seen++;
-        if (self) m.own++;
-        if (!m.isEnabled()) return true;
+        if (self || m.others.get()) {
+            boolean player = entity instanceof net.minecraft.world.entity.player.Player;
+            m.record(player ? entity.getUUID() : null, player ? entity.getName().getString() : null, self);
+        }
         if (!m.particles.get()) return false;
         return !self || m.ownParticles.get();
     }

@@ -413,7 +413,7 @@ struct InstallReport {
 }
 
 /// Installs Modrinth projects (ids or slugs) and their required dependencies into the instance.
-/// `projects == ["@pvp-preset"]` installs the PvP performance preset.
+/// `projects == ["@pvp-preset"]` installs the PvP performance preset, `["@pvp-extras"]` the optional extras.
 #[tauri::command]
 async fn modrinth_install(state: State<'_, AppState>, instance_id: String, projects: Vec<String>) -> Result<InstallReport> {
     let inst = find_instance(&state, &instance_id)?;
@@ -422,6 +422,8 @@ async fn modrinth_install(state: State<'_, AppState>, instance_id: String, proje
     }
     let wanted: Vec<String> = if projects.iter().any(|p| p == "@pvp-preset") {
         modrinth::PVP_PRESET.iter().map(|s| s.to_string()).collect()
+    } else if projects.iter().any(|p| p == "@pvp-extras") {
+        modrinth::PVP_EXTRAS.iter().map(|s| s.to_string()).collect()
     } else {
         projects
     };

@@ -24,11 +24,13 @@ abstract class ShieldMixin {
     @Inject(method = "renderArmWithItem", at = @At("HEAD"))
     private void cobalmoon$begin(CallbackInfo ci, @Local(argsOnly = true) ItemStack stack) {
         cobalmoon$shield = stack.is(Items.SHIELD);
+        dev.cobalmoon.core.modules.Shields.ownItem(stack, true);
     }
 
     @Inject(method = "renderArmWithItem", at = @At("RETURN"))
     private void cobalmoon$end(CallbackInfo ci) {
         cobalmoon$shield = false;
+        dev.cobalmoon.core.modules.Shields.ownItem(null, false);
     }
 
     @Inject(method = "applyItemArmTransform", at = @At("TAIL"))

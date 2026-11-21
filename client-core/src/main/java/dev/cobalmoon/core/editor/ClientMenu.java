@@ -335,7 +335,7 @@ public final class ClientMenu {
         }
         boolean seeThrough = page == Page.ATMOSPHERE // the sky must stay visible while you change it
                 || selected instanceof dev.cobalmoon.core.modules.Saturation; // as must the colours
-        if (!seeThrough) c.fill(0, 0, W, H, 0x590A1022); // a light night tint over the blurred world
+        if (!seeThrough) c.fill(0, 0, W, H, dev.cobalmoon.core.modules.MenuBlur.color(dev.cobalmoon.core.modules.MenuBlur.Kind.CLIENT_MENU)); // a light night tint over the blurred world
         int m = Math.max(d(14), Math.round(Math.min(W, H) * 0.035f));
         int wx = m, wy = m, ww = W - 2 * m, wh = H - 2 * m, r = d(18);
         RoundRect.glow(c, wx, wy, ww, wh, r, COBALT, 0.45f, Math.max(4, d(9)));
@@ -1402,6 +1402,97 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.FoodSaturation fs) foodEditor(c, fs);
         if (m instanceof dev.cobalmoon.core.modules.CustomBrightness cb) brightnessEditor(c, cb);
         if (m instanceof dev.cobalmoon.core.modules.TotemFeatures tf) totemEditor(c, tf);
+        if (m instanceof dev.cobalmoon.core.modules.ChunkBorders cb) chunkEditor(c, cb);
+        if (m instanceof dev.cobalmoon.core.modules.MenuBlur mbl) menuBlurEditor(c, mbl);
+        if (m instanceof dev.cobalmoon.core.modules.Waila wl) wailaEditor(c, wl);
+        if (m instanceof dev.cobalmoon.core.modules.TwoDItems ti) items2dEditor(c, ti);
+        if (m instanceof dev.cobalmoon.core.modules.MobSize ms) mobSizeEditor(c, ms);
+        if (m instanceof dev.cobalmoon.core.modules.Shields sh) shieldsEditor(c, sh);
+        if (m instanceof dev.cobalmoon.core.modules.InventoryTweaks itw) inventoryEditor(c, itw);
+        if (m instanceof dev.cobalmoon.core.modules.F3Display f3) f3Editor(c, f3);
+        if (m instanceof dev.cobalmoon.core.modules.FovChanger fc) fovEditor(c, fc);
+        if (m instanceof dev.cobalmoon.core.modules.TierTagger tt) {
+            infoRow(c, Tr.of("cobalmoon.tiers.source"), WARN);
+            String[] titles = {"cobalmoon.tiers.section.network", "cobalmoon.tiers.section.tags", "cobalmoon.tiers.section.colors"};
+            var sections = tt.sections();
+            for (int i = 0; i < sections.size(); i++) {
+                section(c, Tr.of(titles[i]));
+                for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, tt);
+                if (i == 0) {
+                    infoRow(c, tt.status(), MUTED);
+                    buttonRow(c, Tr.of("cobalmoon.tiers.clear"), false, tt::clearCache);
+                }
+                if (i == 1) {
+                    var modes = tt.modeTitles();
+                    infoRow(c, Tr.of("cobalmoon.tiers.modes", modes.isEmpty() ? Tr.of("cobalmoon.tiers.modes_unknown")
+                            : String.join(", ", new java.util.TreeSet<>(modes.keySet()))), FAINT);
+                }
+            }
+            buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+                for (var s : tt.settings()) s.reset();
+                modules.markDirty(tt);
+            });
+            infoRow(c, Tr.of("cobalmoon.tiers.help"), FAINT);
+        }
+        if (m instanceof dev.cobalmoon.core.modules.NickHider nh) {
+            infoRow(c, Tr.of("cobalmoon.nick.local"), WARN);
+            String[] titles = {"cobalmoon.nick.section.own", "cobalmoon.nick.section.others", "cobalmoon.nick.section.skins", "cobalmoon.nick.section.exceptions"};
+            var sections = nh.sections();
+            for (int i = 0; i < sections.size(); i++) {
+                section(c, Tr.of(titles[i]));
+                for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, nh);
+            }
+            buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+                for (var s : nh.settings()) s.reset();
+                modules.markDirty(nh);
+            });
+            infoRow(c, Tr.of("cobalmoon.nick.help"), FAINT);
+        }
+        if (m instanceof dev.cobalmoon.core.modules.ChatPlus cp) {
+            infoRow(c, Tr.of("cobalmoon.chat.vanilla"), MUTED);
+            String[] titles = {"cobalmoon.chat.section.name", "cobalmoon.chat.section.time", "cobalmoon.chat.section.history", "cobalmoon.chat.section.filter"};
+            var sections = cp.sections();
+            for (int i = 0; i < sections.size(); i++) {
+                section(c, Tr.of(titles[i]));
+                for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, cp);
+                if (i == 3) infoRow(c, Tr.of("cobalmoon.chat.filter_count", cp.hiddenCount()), FAINT);
+            }
+            buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+                for (var s : cp.settings()) s.reset();
+                modules.markDirty(cp);
+            });
+            infoRow(c, Tr.of("cobalmoon.chat.help"), FAINT);
+        }
+        if (m instanceof dev.cobalmoon.core.modules.Cosmetics cm) {
+            String[] titles = {"cobalmoon.cosmetics.section.capes", "cobalmoon.cosmetics.section.armor"};
+            var sections = cm.sections();
+            for (int i = 0; i < sections.size(); i++) {
+                section(c, Tr.of(titles[i]));
+                for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, cm);
+            }
+            buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+                for (var s : cm.settings()) s.reset();
+                modules.markDirty(cm);
+            });
+            infoRow(c, Tr.of("cobalmoon.cosmetics.help"), FAINT);
+        }
+        if (m instanceof dev.cobalmoon.core.modules.KillEffectModules.Sound ks) killSoundEditor(c, ks);
+        if (m instanceof dev.cobalmoon.core.modules.AudioSubtitles as) subtitlesEditor(c, as);
+        if (m instanceof dev.cobalmoon.core.modules.HurtCam hc) {
+            buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+                for (var s : hc.settings()) s.reset();
+                modules.markDirty(hc);
+            });
+            infoRow(c, Tr.of("cobalmoon.hurtcam.help"), FAINT);
+        }
+        if (m instanceof dev.cobalmoon.core.modules.ServerAddress sa) {
+            buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+                for (var s : sa.settings()) s.reset();
+                for (var el : sa.hudElements()) el.resetLayout();
+                modules.markDirty(sa);
+            });
+            infoRow(c, Tr.of("cobalmoon.server.help"), FAINT);
+        }
         if (m instanceof dev.cobalmoon.core.modules.CustomFog cf) fogEditor(c, cf);
         if (m instanceof dev.cobalmoon.core.modules.HealthIndicators hi) healthEditor(c, hi);
         if (m instanceof dev.cobalmoon.core.modules.ReplayModule rm) replayEditor(c, rm);
@@ -1427,6 +1518,20 @@ public final class ClientMenu {
         }
 
         List<Setting<?>> visible = m instanceof dev.cobalmoon.core.modules.TotemFeatures
+                || m instanceof dev.cobalmoon.core.modules.ChunkBorders
+                || m instanceof dev.cobalmoon.core.modules.MenuBlur
+                || m instanceof dev.cobalmoon.core.modules.Waila
+                || m instanceof dev.cobalmoon.core.modules.TwoDItems
+                || m instanceof dev.cobalmoon.core.modules.MobSize
+                || m instanceof dev.cobalmoon.core.modules.Shields
+                || m instanceof dev.cobalmoon.core.modules.InventoryTweaks
+                || m instanceof dev.cobalmoon.core.modules.F3Display
+                || m instanceof dev.cobalmoon.core.modules.FovChanger
+                || m instanceof dev.cobalmoon.core.modules.ChatPlus
+                || m instanceof dev.cobalmoon.core.modules.NickHider
+                || m instanceof dev.cobalmoon.core.modules.TierTagger
+                || m instanceof dev.cobalmoon.core.modules.Cosmetics
+                || m instanceof dev.cobalmoon.core.modules.AudioSubtitles
                 || m instanceof dev.cobalmoon.core.modules.HealthIndicators ? List.of() // their own sections
                 : m.settings().stream().filter(s -> !s.isHidden()).toList();
         if (!visible.isEmpty()) {
@@ -2536,6 +2641,13 @@ public final class ClientMenu {
             section(c, Tr.of(titles[i]));
             for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, tf);
             if (i == 1 && tf.lifeSwapped()) noteBox(c, Tr.of("cobalmoon.totem.life_swapped"), WARN);
+            if (i == 0) {
+                infoRow(c, Tr.of("cobalmoon.totem.counts_now", tf.own(), tf.seen()), MUTED);
+                buttonRow(c, Tr.of("cobalmoon.totem.reset_counts"), false, tf::resetCounts);
+                var k = tf.key();
+                infoRow(c, Tr.of("cobalmoon.totem.reset_key", k == null || k.isUnbound() ? Tr.of("cobalmoon.totem.key_none")
+                        : k.getTranslatedKeyMessage().getString()), FAINT);
+            }
             infoRow(c, Tr.of(notes[i]), FAINT);
         }
         buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
@@ -2543,6 +2655,306 @@ public final class ClientMenu {
             modules.markDirty(tf);
         });
         infoRow(c, Tr.of("cobalmoon.totem.safe"), MUTED);
+    }
+
+    // ---- Audio Subtitles editor -------------------------------------------------------------------------
+
+    /** Minecraft's own switch (with a button), the look, the duration, the position, the key and a reset button. */
+    private void subtitlesEditor(GuiCanvas c, dev.cobalmoon.core.modules.AudioSubtitles as) {
+        boolean on = dev.cobalmoon.core.modules.AudioSubtitles.subtitlesOn();
+        infoRow(c, Tr.of(on ? "cobalmoon.subtitles.state_on" : "cobalmoon.subtitles.state_off"), on ? OK : WARN);
+        buttonRow(c, Tr.of(on ? "cobalmoon.subtitles.turn_off" : "cobalmoon.subtitles.turn_on"), false,
+                dev.cobalmoon.core.modules.AudioSubtitles::toggleSubtitles);
+        String[] titles = {"cobalmoon.subtitles.section.look", "cobalmoon.subtitles.section.time", "cobalmoon.subtitles.section.position"};
+        var sections = as.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, as);
+        }
+        var k = as.key();
+        infoRow(c, Tr.of("cobalmoon.subtitles.key", k == null || k.isUnbound() ? Tr.of("cobalmoon.totem.key_none")
+                : k.getTranslatedKeyMessage().getString()), FAINT);
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : as.settings()) s.reset();
+            modules.markDirty(as);
+        });
+        infoRow(c, Tr.of("cobalmoon.subtitles.help"), FAINT);
+    }
+
+    // ---- Kill Sounds editor ------------------------------------------------------------------------------
+
+    private boolean killSoundForPlayers = true;
+
+    /** Player and mob kills, each with its sound: none, Cobalmoon's, the game's (with a filter) or your own files. */
+    private void killSoundEditor(GuiCanvas c, dev.cobalmoon.core.modules.KillEffectModules.Sound ks) {
+        section(c, Tr.of("cobalmoon.killsound.which"));
+        cy = vmChips(c, new String[]{Tr.of("cobalmoon.killsound.player"), Tr.of("cobalmoon.killsound.mob")},
+                killSoundForPlayers ? 0 : 1, i -> killSoundForPlayers = i == 0);
+        boolean pl = killSoundForPlayers;
+        var target = ks.target(pl);
+        infoRow(c, Tr.of("cobalmoon.killsound.current", ks.label(pl)), TEXT);
+        List<String> choices = new ArrayList<>(), labels = new ArrayList<>();
+        choices.add("none");
+        labels.add(Tr.of("cobalmoon.killsound.none"));
+        for (var k : dev.cobalmoon.core.modules.KillEffectModules.Sound.Kind.values()) {
+            choices.add("kill:" + k.name());
+            labels.add(Tr.of("cobalmoon.killsound." + k.name().toLowerCase(Locale.ROOT)));
+        }
+        var files = dev.cobalmoon.core.modules.CritSounds.sounds();
+        if (files != null) for (String f : files.list()) {
+            choices.add("file:" + f);
+            labels.add("\u266a " + f);
+        }
+        killSoundRows(c, ks, target, choices, labels);
+        section(c, Tr.of("cobalmoon.killsound.game"));
+        settingRow(c, ks.filter, ks);
+        List<String> game = dev.cobalmoon.core.modules.KillEffectModules.Sound.gameSounds(ks.filter.get(), 8);
+        List<String> gameChoices = new ArrayList<>();
+        for (String g : game) gameChoices.add("game:" + g);
+        killSoundRows(c, ks, target, gameChoices, game);
+        infoRow(c, Tr.of("cobalmoon.killsound.files"), FAINT);
+        section(c, Tr.of("cobalmoon.menu.options"));
+        for (Setting<?> s : ks.settings()) if (!s.isHidden()) settingRow(c, s, ks);
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : ks.settings()) s.reset();
+            modules.markDirty(ks);
+        });
+        infoRow(c, Tr.of("cobalmoon.killsound.help"), FAINT);
+    }
+
+    private void killSoundRows(GuiCanvas c, dev.cobalmoon.core.modules.KillEffectModules.Sound ks,
+                               dev.cobalmoon.api.setting.StringSetting target, List<String> choices, List<String> labels) {
+        int rowH = d(30), g = d(6);
+        for (int i = 0; i < choices.size(); i++) {
+            String ch = choices.get(i);
+            boolean sel = ch.equals(target.get()), hov = hover(rx, cy, rw, rowH);
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, rw, rowH, d(8), sel ? 0x402D55E0 : hov ? 0x1EA9C1FF : 0x10A9C1FF);
+                RoundRect.ring(c, rx, cy, rw, rowH, d(8), sel ? COBALT_SOFT : BORDER);
+            }
+            int tw = d(56);
+            text(c, Glass.ellipsize(c, labels.get(i), rw - tw - d(30), fs(12), sel), rx + d(12), cy + (rowH - fs(12)) / 2, fs(12), sel, sel ? TEXT : MUTED);
+            hit(rx, cy, rw - tw - d(8), rowH, () -> { target.set(ch); modules.markDirty(ks); });
+            if (!ch.equals("none")) {
+                int bx = rx + rw - tw - d(4), by = cy + d(4);
+                if (!measuring) Glass.button(c, bx, by, tw, rowH - d(8), Tr.of("cobalmoon.crit.test"), sel, hover(bx, by, tw, rowH - d(8)), true, fs(11));
+                hit(bx, by, tw, rowH - d(8), () -> ks.playChoice(ch));
+            }
+            cy += rowH + g;
+        }
+    }
+
+    // ---- FOV Changer editor ------------------------------------------------------------------------------
+
+    /** What applies now, static or per state, the easing, a reset button and the notes. */
+    private void fovEditor(GuiCanvas c, dev.cobalmoon.core.modules.FovChanger fc) {
+        var now = fc.active();
+        infoRow(c, Tr.of("cobalmoon.fov.now", now.isEmpty() ? Tr.of("cobalmoon.fov.state.none") : String.join(" + ", now)), OK);
+        String[] titles = {"cobalmoon.fov.section.mode", "cobalmoon.fov.section.states", "cobalmoon.fov.section.smooth"};
+        var sections = fc.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            List<Setting<?>> shown = sections.get(i).stream().filter(s -> !s.isHidden()).toList();
+            if (shown.isEmpty()) continue;
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : shown) settingRow(c, s, fc);
+        }
+        buttonRow(c, Tr.of("cobalmoon.fov.reset"), false, () -> {
+            for (var s : fc.settings()) s.reset();
+            modules.markDirty(fc);
+        });
+        infoRow(c, Tr.of("cobalmoon.fov.help"), FAINT);
+    }
+
+    // ---- F3 Display editor ------------------------------------------------------------------------------
+
+    /** Minecraft's own group chooser, the size, the colours, a reset button and the limits. */
+    private void f3Editor(GuiCanvas c, dev.cobalmoon.core.modules.F3Display f3) {
+        section(c, Tr.of("cobalmoon.f3.section.what"));
+        infoRow(c, Tr.of("cobalmoon.f3.what_help"), MUTED);
+        buttonRow(c, Tr.of("cobalmoon.f3.open_options"), false,
+                () -> dev.cobalmoon.core.compat.Platform.setScreen(new net.minecraft.client.gui.screens.debug.DebugOptionsScreen()));
+        String[] titles = {"cobalmoon.f3.section.size", "cobalmoon.f3.section.look"};
+        var sections = f3.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, f3);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : f3.settings()) s.reset();
+            modules.markDirty(f3);
+        });
+        infoRow(c, Tr.of("cobalmoon.f3.help"), FAINT);
+    }
+
+    // ---- Inventory Tweaks editor -------------------------------------------------------------------------
+
+    /** Each group with how it works, the lock key, clearing locks and a reset button. */
+    private void inventoryEditor(GuiCanvas c, dev.cobalmoon.core.modules.InventoryTweaks it) {
+        String[] titles = {"cobalmoon.inv.section.search", "cobalmoon.inv.section.labels", "cobalmoon.inv.section.drop",
+                "cobalmoon.inv.section.screens", "cobalmoon.inv.section.hotbar"};
+        String[] notes = {"cobalmoon.inv.search.help", "cobalmoon.inv.labels.help", "cobalmoon.inv.drop.help",
+                "cobalmoon.inv.screens.help", "cobalmoon.inv.hotbar.help"};
+        var sections = it.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, it);
+            if (i == 0) {
+                var k = it.key();
+                infoRow(c, Tr.of("cobalmoon.inv.lock_key", k == null || k.isUnbound() ? Tr.of("cobalmoon.totem.key_none")
+                        : k.getTranslatedKeyMessage().getString(), it.lockCount()), MUTED);
+                if (it.lockCount() > 0) buttonRow(c, Tr.of("cobalmoon.inv.clear_locks"), false, () -> {
+                    it.clearLocks();
+                    modules.markDirty(it);
+                });
+            }
+            infoRow(c, Tr.of(notes[i]), FAINT);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : it.settings()) s.reset();
+            modules.markDirty(it);
+        });
+        infoRow(c, Tr.of("cobalmoon.inv.help"), FAINT);
+    }
+
+    // ---- Shields editor ----------------------------------------------------------------------------------
+
+    /** The two state colours as a preview, the settings, a reset button and what it never changes. */
+    private void shieldsEditor(GuiCanvas c, dev.cobalmoon.core.modules.Shields sh) {
+        if (!measuring) {
+            section(c, Tr.of("cobalmoon.shields.preview"));
+            int w = (rw - d(36)) / 2, h = d(26);
+            for (int i = 0; i < 2; i++) {
+                int x = rx + i * (w + d(12));
+                c.fill(x, cy, x + w, cy + h, sh.previewColor(i == 1));
+                c.uiText(Tr.of(i == 0 ? "cobalmoon.shields.state_active" : "cobalmoon.shields.state_inactive"),
+                        x + d(8), cy + (h - fs(11)) / 2, fs(11), true, 0xFF0A1022);
+            }
+            cy += h + d(8);
+        }
+        section(c, Tr.of("cobalmoon.shields.section"));
+        for (Setting<?> s : sh.sections().get(0)) if (!s.isHidden()) settingRow(c, s, sh);
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : sh.settings()) s.reset();
+            modules.markDirty(sh);
+        });
+        infoRow(c, Tr.of("cobalmoon.shields.help"), FAINT);
+    }
+
+    // ---- Mob Size editor --------------------------------------------------------------------------------
+
+    /** A before/after preview of your own model, the players and mobs sections, each kind, a reset button and notes. */
+    private void mobSizeEditor(GuiCanvas c, dev.cobalmoon.core.modules.MobSize ms) {
+        var player = net.minecraft.client.Minecraft.getInstance().player;
+        if (player != null && !measuring) {
+            section(c, Tr.of("cobalmoon.mobsize.preview"));
+            int h = d(110), w = rw - d(24), half = w / 2;
+            int base = d(34);
+            int y0 = cy;
+            c.fill(rx, y0, rx + w, y0 + h, 0x330A1226);
+            dev.cobalmoon.core.compat.Platform.drawPlayerModel(c, player, rx, y0 + d(6), rx + half, y0 + h - d(14), base, 20f, 0f);
+            dev.cobalmoon.core.compat.Platform.drawPlayerModel(c, player, rx + half, y0 + d(6), rx + w, y0 + h - d(14),
+                    Math.round(base * ms.selfScale()), 20f, 0f);
+            c.uiText(Tr.of("cobalmoon.mobsize.before"), rx + d(6), y0 + h - d(12), fs(10), false, FAINT);
+            c.uiText(Tr.of("cobalmoon.mobsize.after"), rx + half + d(6), y0 + h - d(12), fs(10), false, FAINT);
+            cy += h + d(6);
+        }
+        String[] titles = {"cobalmoon.mobsize.section.players", "cobalmoon.mobsize.section.mobs", "cobalmoon.mobsize.section.kinds"};
+        var sections = ms.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            List<Setting<?>> shown = sections.get(i).stream().filter(s -> !s.isHidden()).toList();
+            if (shown.isEmpty()) continue;
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : shown) settingRow(c, s, ms);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : ms.settings()) s.reset();
+            modules.markDirty(ms);
+        });
+        infoRow(c, Tr.of("cobalmoon.mobsize.help"), FAINT);
+    }
+
+    // ---- 2D Items editor -------------------------------------------------------------------------------
+
+    /** Vanilla or sprite, the kinds of items, how sprites look, a reset button and the limits. */
+    private void items2dEditor(GuiCanvas c, dev.cobalmoon.core.modules.TwoDItems ti) {
+        String[] titles = {"cobalmoon.items2d.section.mode", "cobalmoon.items2d.section.kinds", "cobalmoon.items2d.section.look"};
+        var sections = ti.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            List<Setting<?>> shown = sections.get(i).stream().filter(s -> !s.isHidden()).toList();
+            if (shown.isEmpty()) continue;
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : shown) settingRow(c, s, ti);
+            if (i == 1) infoRow(c, Tr.of("cobalmoon.items2d.kinds_help"), FAINT);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : ti.settings()) s.reset();
+            modules.markDirty(ti);
+        });
+        infoRow(c, Tr.of("cobalmoon.items2d.help"), FAINT);
+    }
+
+    // ---- Waila editor ----------------------------------------------------------------------------------
+
+    /** What it describes, which details, how the label looks, a reset button and what it never shows. */
+    private void wailaEditor(GuiCanvas c, dev.cobalmoon.core.modules.Waila wl) {
+        String[] titles = {"cobalmoon.waila.section.what", "cobalmoon.waila.section.details", "cobalmoon.waila.section.look"};
+        var sections = wl.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, wl);
+            if (i == 2) infoRow(c, Tr.of("cobalmoon.waila.look_help"), FAINT);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : wl.settings()) s.reset();
+            for (var el : wl.hudElements()) el.resetLayout();
+            modules.markDirty(wl);
+        });
+        infoRow(c, Tr.of("cobalmoon.waila.help"), FAINT);
+    }
+
+    // ---- Menu Blur editor ------------------------------------------------------------------------------
+
+    /** Strength and low-cost mode, then each kind of menu with its colour layer, a reset button and the notes. */
+    private void menuBlurEditor(GuiCanvas c, dev.cobalmoon.core.modules.MenuBlur mb) {
+        String[] titles = {"cobalmoon.menublur.section.strength", "cobalmoon.menublur.section.client",
+                "cobalmoon.menublur.section.containers", "cobalmoon.menublur.section.pause"};
+        var sections = mb.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, mb);
+            if (i == 0) infoRow(c, Tr.of("cobalmoon.menublur.cost"), FAINT);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : mb.settings()) s.reset();
+            modules.markDirty(mb);
+        });
+        infoRow(c, Tr.of("cobalmoon.menublur.help"), FAINT);
+    }
+
+    // ---- Chunk Borders editor --------------------------------------------------------------------------
+
+    /** Whether the borders show now (with a button that works like F3+G), the four parts, the key and a reset button. */
+    private void chunkEditor(GuiCanvas c, dev.cobalmoon.core.modules.ChunkBorders cb) {
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        boolean shown = mc.level != null && dev.cobalmoon.core.modules.ChunkBorders.vanillaShown();
+        infoRow(c, Tr.of(shown ? "cobalmoon.chunk.shown" : "cobalmoon.chunk.hidden"), shown ? OK : MUTED);
+        if (mc.level != null) buttonRow(c, Tr.of(shown ? "cobalmoon.chunk.hide" : "cobalmoon.chunk.show"), false,
+                dev.cobalmoon.core.modules.ChunkBorders::toggleVanilla);
+        String[] titles = {"cobalmoon.chunk.section.grid", "cobalmoon.chunk.section.inner", "cobalmoon.chunk.section.outer",
+                "cobalmoon.chunk.section.section"};
+        var sections = cb.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, cb);
+        }
+        var k = cb.key();
+        infoRow(c, Tr.of("cobalmoon.chunk.key", k == null || k.isUnbound() ? Tr.of("cobalmoon.totem.key_none")
+                : k.getTranslatedKeyMessage().getString()), FAINT);
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : cb.settings()) s.reset();
+            modules.markDirty(cb);
+        });
+        infoRow(c, Tr.of("cobalmoon.chunk.help"), FAINT);
     }
 
     // ---- Custom Brightness editor ----------------------------------------------------------------------
