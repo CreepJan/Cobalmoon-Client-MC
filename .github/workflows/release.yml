@@ -64,6 +64,7 @@ jobs:
             **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
             Cobalmoon Client is an independent, free and open-source project; its author alone is responsible for it.
             The launcher downloads Minecraft from Mojang's official servers; the game is not redistributed here.
+            Contact: cobalmoon.client@gmail.com
           releaseDraft: true
 
   checksums:

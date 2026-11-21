@@ -17,6 +17,9 @@ Cobalmoon Client es un proyecto independiente mantenido por su autor ([CreepJan]
 el único responsable del launcher, del mod y de sus descargas. Mojang y Microsoft no tienen ninguna relación con él;
 no les escribas por problemas de Cobalmoon.
 
+**Contacto:** [cobalmoon.client@gmail.com](mailto:cobalmoon.client@gmail.com) (dudas, problemas o avisos sobre el
+proyecto). Los errores también pueden reportarse en las *issues* de este repositorio.
+
 ## Estado: v1.0 (fase 6)
 
 **Fase 6:** scripts, temas, documentación e instaladores.
