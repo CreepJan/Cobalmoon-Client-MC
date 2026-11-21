@@ -5,8 +5,17 @@
 Cliente PvP **gratuito y de código abierto** para Minecraft: Java Edition. Ultra personalizable, sin anuncios, sin
 telemetría y sin tienda. Compatible con mods de Fabric e instalaciones existentes.
 
-> Cobalmoon Client no está afiliado a Mojang ni a Microsoft. «Minecraft» es una marca de Mojang Synergies AB.
-> El launcher descarga el juego de los servidores oficiales de Mojang; no redistribuimos su código ni sus assets.
+> **NO ES UN PRODUCTO OFICIAL DE MINECRAFT. NO APROBADO POR NI ASOCIADO CON MOJANG O MICROSOFT.**
+> *NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.*
+>
+> «Minecraft» es una marca de Mojang Synergies AB. El launcher descarga el juego de los servidores oficiales de Mojang;
+> no redistribuimos su código ni sus assets.
+
+## Responsable
+
+Cobalmoon Client es un proyecto independiente mantenido por su autor ([CreepJan](https://github.com/CreepJan)), que es
+el único responsable del launcher, del mod y de sus descargas. Mojang y Microsoft no tienen ninguna relación con él;
+no les escribas por problemas de Cobalmoon.
 
 ## Estado: v1.0 (fase 6)
 

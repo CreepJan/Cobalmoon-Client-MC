@@ -260,7 +260,7 @@
   "cobalmoon.script.permission.player_read": "read your position and health",
   "cobalmoon.script.permission.combat_read": "see your hits",
   "cobalmoon.script.permission.storage": "keep its own data (64 KB)",
-  "cobalmoon.title.not_affiliated": "Not affiliated with Mojang or Microsoft",
+  "cobalmoon.title.not_affiliated": "Not an official Minecraft product.",
   "cobalmoon.title.copyright": "© Mojang AB · Credits",
   "cobalmoon.title.mods": "Mods",
   "cobalmoon.setting.title.player_model": "Show your character",
@@ -1318,5 +1318,6 @@
   "cobalmoon.health.heart_color": "Heart colour",
   "cobalmoon.health.heart_size": "Heart size",
   "cobalmoon.health.spacing": "Spacing (sprite pixels)",
-  "cobalmoon.health.offset_x": "Horizontal offset"
+  "cobalmoon.health.offset_x": "Horizontal offset",
+  "cobalmoon.title.not_affiliated_2": "Not approved by or associated with Mojang or Microsoft."
 }

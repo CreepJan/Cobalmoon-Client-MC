@@ -175,7 +175,10 @@ public final class TitleMenu {
 
         c.nextLayer();
         int muted = Theme.muted();
-        c.text(Tr.of("cobalmoon.title.not_affiliated"), 6, 6, muted, false);
+        // the "not official" notice, centred at the bottom between the buttons and the credits line
+        String n1 = Tr.of("cobalmoon.title.not_affiliated"), n2 = Tr.of("cobalmoon.title.not_affiliated_2");
+        c.text(n1, (width - c.textWidth(n1)) / 2, height - 36, muted, false);
+        c.text(n2, (width - c.textWidth(n2)) / 2, height - 26, muted, false);
 
         String name = Minecraft.getInstance().getUser().getName();
         int pillW = c.textWidth(name) + 22;

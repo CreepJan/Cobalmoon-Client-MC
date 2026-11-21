@@ -40,10 +40,17 @@ pub struct Settings {
     pub theme: std::collections::BTreeMap<String, String>,
 }
 
+/// Cobalmoon's own Azure app (public, not a secret). A build can replace it with `COBALMOON_MSA_CLIENT_ID`, and each
+/// player can set another one in the launcher's settings.
+pub const DEFAULT_CLIENT_ID: &str = "295f37b7-f453-4701-abde-a9ec3374a1e3";
+
 impl Settings {
     pub fn with_defaults(mut self) -> Self {
         if self.client_id.is_empty() {
-            self.client_id = option_env!("COBALMOON_MSA_CLIENT_ID").unwrap_or_default().to_string();
+            self.client_id = option_env!("COBALMOON_MSA_CLIENT_ID")
+                .filter(|id| !id.trim().is_empty())
+                .unwrap_or(DEFAULT_CLIENT_ID)
+                .to_string();
         }
         if self.default_memory_mb == 0 {
             self.default_memory_mb = 4096;

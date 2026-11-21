@@ -331,7 +331,7 @@
       <label class="field">
         <span>Client ID de Azure (inicio de sesión Microsoft)</span>
         <input bind:value={settings.clientId} placeholder="00000000-0000-0000-0000-000000000000" spellcheck="false" />
-        <small class="hint">Es público, no un secreto. Cómo obtenerlo: docs/azure-app.md</small>
+        <small class="hint">Vacío: el de Cobalmoon. Es público, no un secreto. Cómo crear uno propio: docs/azure-app.md</small>
       </label>
       <label class="field">
         <span>Carpeta del mod núcleo (desarrollo)</span>
@@ -360,6 +360,7 @@
         <button type="button" class="btn ghost" onclick={() => settings && (settings.theme = {})}>Restablecer tema Cobalmoon</button>
       </fieldset>
       <p class="hint">Cobalmoon no recoge telemetría. Tus tokens se guardan en el almacén de credenciales del sistema.</p>
+      <p class="hint legal">NO ES UN PRODUCTO OFICIAL DE MINECRAFT. NO APROBADO POR NI ASOCIADO CON MOJANG O MICROSOFT.<br />Cobalmoon Client es un proyecto independiente; su autor es el único responsable de él.</p>
       <div class="actions">
         <button type="button" class="btn ghost" onclick={() => (showSettings = false)}>Cancelar</button>
         <button type="submit" class="btn primary">Guardar</button>

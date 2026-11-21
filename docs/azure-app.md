@@ -26,7 +26,8 @@ accounts only; tokens stored in the OS credential store; no telemetry. Approval 
 
 ## 3. Configure Cobalmoon
 
-Use either of these:
+Cobalmoon's own app ID (`295f37b7-f453-4701-abde-a9ec3374a1e3`) is built in as the default
+(`DEFAULT_CLIENT_ID` in `launcher/src-tauri/src/store.rs`). To use a different app, either:
 
 - **Per user:** launcher → **Ajustes** → *Client ID de Azure*.
 - **Built in (releases):** set the repository variable `COBALMOON_MSA_CLIENT_ID`; `release.yml` compiles it in as the default.

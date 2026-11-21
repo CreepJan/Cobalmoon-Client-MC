@@ -3,7 +3,7 @@
   "id": "cobalmoon",
   "version": "${version}",
   "name": "Cobalmoon Client",
-  "description": "Free and open-source PvP client for Minecraft: performance, HUD and fully customizable tools. Not affiliated with Mojang or Microsoft.",
+  "description": "Free and open-source PvP client for Minecraft: performance, HUD and fully customizable tools. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
   "authors": ["Cobalmoon contributors"],
   "contact": {
     "sources": "https://github.com/cobalmoon/cobalmoon-client",
