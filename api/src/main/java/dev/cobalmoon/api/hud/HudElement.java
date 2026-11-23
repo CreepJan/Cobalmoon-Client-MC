@@ -60,6 +60,12 @@ public abstract class HudElement {
     /** Draws the content at local (0, 0). The background (if enabled) is already drawn. */
     public abstract void render(HudCanvas canvas, boolean preview);
 
+    /**
+     * A fixed element: shown in the HUD editor but never selected, moved, resized or hidden there (it keeps its
+     * own place), and other elements are drawn clear of it.
+     */
+    public boolean locked() { return false; }
+
     /** Whether the renderer draws {@link HudLayout#background} behind the element. */
     public boolean supportsBackground() { return true; }
 }

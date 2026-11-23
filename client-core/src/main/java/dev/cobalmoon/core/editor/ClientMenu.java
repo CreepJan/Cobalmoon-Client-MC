@@ -671,8 +671,9 @@ public final class ClientMenu {
 
         int tw = d(42), th = d(24);
         int tx = x + w - p - tw, tyy = y + p + (is - th) / 2;
-        boolean thov = hover(tx - d(4), tyy - d(4), tw + d(8), th + d(8));
-        Glass.toggle(c, tx, tyy, tw, th, anim("mod." + m.id(), on), thov, true);
+        boolean fixed = m.alwaysOn();
+        boolean thov = !fixed && hover(tx - d(4), tyy - d(4), tw + d(8), th + d(8));
+        if (!fixed) Glass.toggle(c, tx, tyy, tw, th, anim("mod." + m.id(), on), thov, true);
 
         int nx = x + p + is + d(12), nmax = tx - d(10) - nx;
         text(c, Glass.ellipsize(c, name, nmax, fs(15), true), nx, y + p + d(1), fs(15), true, TEXT);
@@ -703,7 +704,7 @@ public final class ClientMenu {
         text(c, action, ax, fy, fs(12), true, sel ? SKY : lerp(COBALT_SOFT, SKY, ht));
 
         hit(x, y, w, h, () -> select(m));
-        hit(tx - d(4), tyy - d(4), tw + d(8), th + d(8), () -> {
+        if (!fixed) hit(tx - d(4), tyy - d(4), tw + d(8), th + d(8), () -> {
             m.toggle();
             editor.moduleToggled(m);
             soundPositive = m.isEnabled();
@@ -1303,7 +1304,8 @@ public final class ClientMenu {
             cy += fs(12) + d(5);
         }
         cy += d(8);
-        toggleRow(c, Tr.of("cobalmoon.menu.enabled"), on, () -> {
+        if (m.alwaysOn()) infoRow(c, Tr.of("cobalmoon.menu.always_on"), OK);
+        else toggleRow(c, Tr.of("cobalmoon.menu.enabled"), on, () -> {
             m.toggle();
             editor.moduleToggled(m);
         }, "mod." + m.id());
@@ -1346,6 +1348,8 @@ public final class ClientMenu {
                 }
                 cy += chH + d(10);
             }
+            if (m instanceof dev.cobalmoon.core.modules.BrandHud bh) brandEditor(c, bh);
+            else {
             section(c, Tr.of("cobalmoon.menu.appearance"));
             HudLayout l = el.layout();
             Runnable dirty = () -> modules.markDirty(m);
@@ -1385,6 +1389,7 @@ public final class ClientMenu {
                         f -> { l.offsetY = (int) Math.round(f * 2 * lim) - lim; dirty.run(); });
             }
             }
+            }
         }
 
         if (m instanceof dev.cobalmoon.core.modules.SwingAnimations sw) swingPreview(c, sw);
@@ -1413,6 +1418,7 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.FovChanger fc) fovEditor(c, fc);
         if (m instanceof dev.cobalmoon.core.modules.Skins3D s3) skins3dEditor(c, s3);
         if (m instanceof dev.cobalmoon.core.modules.NameTags nt) nameTagsEditor(c, nt);
+        if (m instanceof dev.cobalmoon.core.modules.LandingFx lf) landingEditor(c, lf);
         if (m instanceof dev.cobalmoon.core.modules.TierTagger tt) {
             infoRow(c, Tr.of("cobalmoon.tiers.source"), WARN);
             String[] titles = {"cobalmoon.tiers.section.network", "cobalmoon.tiers.section.tags", "cobalmoon.tiers.section.colors"};
@@ -1534,6 +1540,8 @@ public final class ClientMenu {
                 || m instanceof dev.cobalmoon.core.modules.TierTagger
                 || m instanceof dev.cobalmoon.core.modules.Skins3D
                 || m instanceof dev.cobalmoon.core.modules.NameTags
+                || m instanceof dev.cobalmoon.core.modules.BrandHud
+                || m instanceof dev.cobalmoon.core.modules.LandingFx
                 || m instanceof dev.cobalmoon.core.modules.Cosmetics
                 || m instanceof dev.cobalmoon.core.modules.AudioSubtitles
                 || m instanceof dev.cobalmoon.core.modules.HealthIndicators ? List.of() // their own sections
@@ -2691,6 +2699,93 @@ public final class ClientMenu {
     private boolean skinStatusWarn, skinPicking;
 
     /** The active file and any problem, a 3D preview, the model list (import, remove, folder, reload) and the fit. */
+    private void landingEditor(GuiCanvas c, dev.cobalmoon.core.modules.LandingFx lf) {
+        infoRow(c, Tr.of("cobalmoon.landing.local"), MUTED);
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(170);
+        if (!measuring) landingPreview(c, rx, cy, rw, bh, lf);
+        cy += bh + d(10);
+
+        section(c, Tr.of("cobalmoon.landing.presets"));
+        var match = lf.matching();
+        var presets = dev.cobalmoon.core.modules.LandingFx.Preset.values();
+        int g = d(6), bw = (rw - g) / 2, bhh = d(32);
+        for (int i = 0; i < presets.length; i++) {
+            var pr = presets[i];
+            int col = i % 2, bx = rx + col * (bw + g);
+            boolean sel = pr == match;
+            if (!measuring) Glass.button(c, bx, cy, col == 1 ? rw - bw - g : bw, bhh,
+                    Tr.of("cobalmoon.landing.preset." + pr.name().toLowerCase(Locale.ROOT)), sel, hover(bx, cy, bw, bhh), true, fs(12));
+            hit(bx, cy, bw, bhh, () -> { lf.apply(pr); modules.markDirty(lf); });
+            if (col == 1 || i == presets.length - 1) cy += bhh + g;
+        }
+        infoRow(c, Tr.of(match == null ? "cobalmoon.landing.preset_custom" : "cobalmoon.landing.preset_editable"), FAINT);
+
+        String[] titles = {"cobalmoon.landing.section.when", "cobalmoon.landing.section.shape", "cobalmoon.landing.section.rotation",
+                "cobalmoon.landing.section.motion", "cobalmoon.landing.section.colour"};
+        var sections = lf.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            if (sections.get(i).stream().allMatch(Setting::isHidden)) continue;
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, lf);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : lf.settings()) s.reset();
+            modules.markDirty(lf);
+        });
+        infoRow(c, Tr.of("cobalmoon.landing.help"), FAINT);
+    }
+
+    /** The wave as in game, seen from a little above, playing over and over beside a standing figure. */
+    private void landingPreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.LandingFx lf) {
+        RoundRect.gradient(c, x, y, w, h, d(10), 0xE6142046, 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        var prm = lf.params();
+        float loop = prm.duration() + 0.45f;
+        float t = (float) ((System.nanoTime() / 1e9) % loop);
+        float cx = x + w / 2f, feet = y + h * 0.72f;
+        float scale = Math.min(w * 0.42f, h * 0.9f) / Math.max(1f, prm.reach() * 1.25f);
+        double e = Math.toRadians(40); // looking down a little
+        float ce = (float) Math.cos(e), se = (float) Math.sin(e);
+        float[] view = {0, se, ce};
+        // the figure, then the wave over the ground around it
+        int fw = Math.round(scale * 0.6f), fh = Math.round(scale * 1.8f * ce);
+        RoundRect.fill(c, Math.round(cx - fw / 2f), Math.round(feet - fh), fw, fh, Math.max(2, fw / 4), 0x992A3A66);
+        boolean on = lf.isEnabled();
+        dev.cobalmoon.core.landing.LandingGeometry.build(prm, t, 12345L, 0f, null, view, (xyz, c0, c1, c2, c3) -> {
+            float[][] pts = new float[4][];
+            for (int k = 0; k < 4; k++) {
+                float px = xyz[k * 3], py = xyz[k * 3 + 1], pz = xyz[k * 3 + 2];
+                pts[k] = new float[]{cx + px * scale, feet - py * scale * ce + pz * scale * se};
+            }
+            int argb = dev.cobalmoon.core.landing.LandingGeometry.mixArgb(c0, c2);
+            if (!on) argb = (argb & 0x00FFFFFF) | (((argb >>> 24) / 3) << 24);
+            float minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+            for (float[] q : pts) { minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }
+            if (maxY - minY >= 3) polyFill(c, pts, argb);
+            else { // seen almost edge-on (thin lines on the ground): a line along its length
+                float w0 = (float) Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+                line(c, (pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2, (pts[2][0] + pts[3][0]) / 2, (pts[2][1] + pts[3][1]) / 2,
+                        Math.max(1.5f, w0), argb);
+            }
+        });
+        if (!on) {
+            String s = Tr.of("cobalmoon.menu.preview_off");
+            int sw = Math.min(w - d(20), c.uiWidth(s, fs(11), false));
+            c.uiText(Glass.ellipsize(c, s, w - d(20), fs(11), false), x + (w - sw) / 2, y + d(10), fs(11), false, FAINT);
+        }
+    }
+
+    private void brandEditor(GuiCanvas c, dev.cobalmoon.core.modules.BrandHud bh) {
+        section(c, Tr.of("cobalmoon.menu.appearance"));
+        for (Setting<?> s : bh.appearance()) settingRow(c, s, bh);
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : bh.settings()) s.reset();
+            modules.markDirty(bh);
+        });
+        infoRow(c, Tr.of("cobalmoon.brand.help"), FAINT);
+    }
+
     private void nameTagsEditor(GuiCanvas c, dev.cobalmoon.core.modules.NameTags nt) {
         infoRow(c, Tr.of("cobalmoon.nametags.local"), WARN);
         if (!nt.isEnabled()) infoRow(c, Tr.of("cobalmoon.nametags.off"), MUTED);

@@ -93,6 +93,8 @@
     "NameTagsSubmitMixin",
     "NameTagsDrawMixin",
     "NameTagsInvoker",
+    "BrandSpaceMixin",
+    "BrandTabSpaceMixin",
     "TotemAnimationMixin",
     "TotemHandMixin",
     "CustomFogMixin",

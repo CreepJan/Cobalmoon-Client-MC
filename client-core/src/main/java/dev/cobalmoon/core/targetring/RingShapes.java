@@ -113,7 +113,7 @@ public final class RingShapes {
         };
     }
 
-    static float[][] regular(int n, float r, float phase) {
+    public static float[][] regular(int n, float r, float phase) {
         float[][] p = new float[n][];
         for (int i = 0; i < n; i++) {
             double a = phase - Math.PI / 2 + Math.PI * 2 * i / n;
@@ -123,7 +123,7 @@ public final class RingShapes {
     }
 
     /** A star outline: {@code points} tips at radius {@code outer}, the notches between at {@code inner}. */
-    static float[][] star(int points, float outer, float inner) {
+    public static float[][] star(int points, float outer, float inner) {
         float[][] p = new float[points * 2][];
         for (int i = 0; i < points * 2; i++) {
             double a = -Math.PI / 2 + Math.PI * i / points;

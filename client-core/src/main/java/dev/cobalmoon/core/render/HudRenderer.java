@@ -25,7 +25,9 @@ public final class HudRenderer {
         HudLayout l = e.layout();
         int w = Math.max(1, Math.round(e.width(c, preview) * l.scale));
         int h = Math.max(1, Math.round(e.height(c, preview) * l.scale));
-        return new Bounds(l.x(c.screenWidth(), w), l.y(c.screenHeight(), h), w, h);
+        int x = l.x(c.screenWidth(), w), y = l.y(c.screenHeight(), h);
+        if (!e.locked()) y = dev.cobalmoon.core.modules.BrandHud.clearOf(dev.cobalmoon.core.modules.BrandHud.area(c), x, y, w, h, c.screenHeight());
+        return new Bounds(x, y, w, h);
     }
 
     /** Draws one element; errors are reported instead of crashing the frame. */

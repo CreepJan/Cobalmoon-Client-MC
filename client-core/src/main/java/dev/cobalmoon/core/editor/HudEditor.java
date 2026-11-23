@@ -157,7 +157,7 @@ public final class HudEditor {
     void selectModule(Module m) {
         selectedModule = m;
         selected.clear();
-        if (m.isEnabled()) selected.addAll(m.hudElements());
+        if (m.isEnabled()) for (HudElement e : m.hudElements()) if (!e.locked()) selected.add(e);
     }
 
     /** Called after the menu switched a module on or off. */
@@ -325,7 +325,8 @@ public final class HudEditor {
         try {
             String label = "‹  " + Tr.of("cobalmoon.editor.back_to_settings");
             int bw = c.uiWidth(label, size, true) + Math.round(40 * dp), bh = Math.round(38 * dp);
-            int bx = W / 2 - bw / 2, by = Math.round(14 * dp);
+            // below the brand badge, which is fixed at the top centre
+            int bx = W / 2 - bw / 2, by = Math.max(Math.round(14 * dp), (dev.cobalmoon.core.modules.BrandHud.bottom() + 4) * gs);
             int pmx = mx * gs, pmy = my * gs;
             boolean hov = pmx >= bx && pmx < bx + bw && pmy >= by && pmy < by + bh;
             Glass.button(c, bx, by, bw, bh, label, true, hov, true, size);
@@ -368,6 +369,7 @@ public final class HudEditor {
         List<HudElement> list = editable();
         for (int i = list.size() - 1; i >= 0; i--) {
             HudElement e = list.get(i);
+            if (e.locked()) continue; // fixed in place (the brand badge)
             if (HudRenderer.bounds(e, c, true).contains(mx, my)) return e;
         }
         return null;

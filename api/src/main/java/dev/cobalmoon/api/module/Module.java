@@ -81,6 +81,9 @@ public abstract class Module {
     /** Whether the module starts enabled the very first time (no saved config). */
     public boolean enabledByDefault() { return false; }
 
+    /** A part of the client that cannot be turned off (e.g. the brand badge): {@link #setEnabled}(false) is ignored. */
+    public boolean alwaysOn() { return false; }
+
     /** Registers a setting; call from the constructor. */
     protected final <S extends Setting<?>> S setting(S setting) {
         for (Setting<?> s : settings) {
@@ -148,6 +151,7 @@ public abstract class Module {
 
     /** Enables or disables the module (hot: takes effect immediately). */
     public final void setEnabled(boolean value) {
+        if (!value && alwaysOn()) value = true;
         if (value == enabled) return;
         enabled = value;
         if (bus != null) {

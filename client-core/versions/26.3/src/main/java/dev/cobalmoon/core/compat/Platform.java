@@ -47,6 +47,11 @@ public final class Platform {
         return Minecraft.getInstance().gui.screen() instanceof EditorScreen;
     }
 
+    /** Re-lays out the GUI after the GUI scale changed. */
+    public static void resizeGui() {
+        Minecraft.getInstance().resizeGui();
+    }
+
     /** Whether the HUD is hidden (F1). */
     public static boolean hudHidden() {
         return Minecraft.getInstance().gui.hud.isHidden();
@@ -114,6 +119,17 @@ public final class Platform {
         net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
             var m = dev.cobalmoon.core.modules.TargetRing.module();
             if (m == null || !m.isEnabled()) return;
+            var cam = ctx.levelState().cameraRenderState.pos;
+            ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads(),
+                    (p, vc) -> m.draw(p, vc, cam));
+        });
+    }
+
+    /** Landing FX: the landing waves, with the level's other geometry (depth-tested, so walls hide them). */
+    public static void registerLandingFx() {
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.LandingFx.module();
+            if (m == null || !m.isEnabled() || m.activeWaves() == 0) return;
             var cam = ctx.levelState().cameraRenderState.pos;
             ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads(),
                     (p, vc) -> m.draw(p, vc, cam));

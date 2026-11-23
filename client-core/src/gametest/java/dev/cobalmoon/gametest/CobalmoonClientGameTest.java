@@ -424,9 +424,28 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
                 "visual storm on the client world");
         check(ctx.computeOnClient(mc -> !mc.getSingleplayerServer().overworld().isRaining()), "server weather untouched");
         ctx.takeScreenshot("cobalmoon-atmosphere-storm");
+        // ambient particles seen from above: spread over the 3 x 3 chunks around the player, thinning at the edge
         ctx.runOnClient(mc -> {
-            for (String id : List.of("time_of_day", "visual_weather", "ambient_particles")) module(id).setEnabled(false);
+            module("visual_weather").setting("mode").fromJson("CLEAR");
+            module("time_of_day").setting("preset").fromJson("MIDNIGHT");
+            module("ambient_particles").setting("style").fromJson("COBALT");
+            module("ambient_particles").setting("density").fromJson(8);
         });
+        double[] here = ctx.computeOnClient(mc -> new double[]{mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot(), mc.player.getXRot()});
+        String mode = ctx.computeOnClient(mc -> mc.gameMode.getPlayerMode().getName());
+        server.runCommand("gamemode spectator @p");
+        server.runCommand(String.format(java.util.Locale.ROOT, "tp @p %.3f %.3f %.3f 0 70", here[0], here[1] + 10, here[2]));
+        ctx.waitTicks(3); // the area is filled at once, not over seconds
+        ctx.takeScreenshot("cobalmoon-ambient-wide");
+        ctx.runOnClient(mc -> {
+            for (String id : List.of("time_of_day", "visual_weather", "ambient_particles")) {
+                for (var st : module(id).settings()) st.reset();
+                module(id).setEnabled(false);
+            }
+        });
+        server.runCommand(String.format(java.util.Locale.ROOT, "tp @p %.3f %.3f %.3f %.1f %.1f", here[0], here[1], here[2], here[3], here[4]));
+        server.runCommand("gamemode " + mode + " @p");
+        ctx.waitTicks(20);
 
         // --- Skies: each preset in the Overworld (looking up a little so the sky fills the shot), then the world colours.
         ctx.runOnClient(mc -> {
@@ -2591,6 +2610,171 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
                 var nt = module("name_tags");
                 for (var st : nt.settings()) st.reset();
                 nt.setEnabled(false);
+            });
+            ctx.waitTicks(3);
+        }
+
+        // --- Brand badge: always on, centred at the top, fixed in the editor; boss bars and the player list go below it.
+        {
+            server.runCommand("tp @p 180.5 -60 180.5 0 0");
+            var brand = module("brand_hud");
+            HudElement badge = brand.hudElements().get(0);
+            ctx.runOnClient(mc -> {
+                brand.setEnabled(false);
+                brand.toggle();
+                badge.layout().anchor = dev.cobalmoon.api.hud.Anchor.BOTTOM_LEFT; // as a bad saved layout would
+                badge.layout().offsetX = 40;
+            });
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> brand.isEnabled() && badge.isVisible()), "the badge cannot be turned off");
+            check(ctx.computeOnClient(mc -> badge.layout().anchor == dev.cobalmoon.api.hud.Anchor.TOP_CENTER && badge.layout().offsetX == 0),
+                    "the badge stays centred at the top");
+            int savedScale = ctx.computeOnClient(mc -> mc.options.guiScale().get());
+            for (int gs : new int[]{1, 2, 4}) {
+                ctx.runOnClient(mc -> {
+                    mc.options.guiScale().set(gs);
+                    Platform.resizeGui();
+                });
+                ctx.waitTicks(4);
+                ctx.takeScreenshot("cobalmoon-brand-gui" + gs);
+            }
+            ctx.runOnClient(mc -> {
+                mc.options.guiScale().set(savedScale);
+                Platform.resizeGui();
+            });
+            // a boss bar and the player list: both start below the badge
+            server.runCommand("bossbar add cobalmoon:test \"Boss bar\"");
+            server.runCommand("bossbar set cobalmoon:test players @a");
+            server.runCommand("scoreboard objectives add cobalmoon_t dummy");
+            server.runCommand("scoreboard objectives setdisplay list cobalmoon_t");
+            ctx.waitTicks(5);
+            ctx.getInput().holdKey(o -> o.keyPlayerList);
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-brand-boss-tab");
+            ctx.getInput().releaseKey(o -> o.keyPlayerList);
+            server.runCommand("bossbar remove cobalmoon:test");
+            server.runCommand("scoreboard objectives remove cobalmoon_t");
+            // bigger, other colours, slow pulse
+            ctx.runOnClient(mc -> {
+                brand.setting("size").fromJson(1.35);
+                brand.setting("text_color").fromJson("#FFFFFF");
+                brand.setting("glow_color").fromJson("#7A5BFF");
+                brand.setting("glow").fromJson("PULSE");
+            });
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-brand-custom");
+            check(ctx.computeOnClient(mc -> Math.abs(badge.layout().scale - 1.35f) < 0.01f), "size follows the setting");
+            // the HUD editor shows it but never picks it up
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                HudEditor ed = Platform.currentEditor();
+                var b = ed.modeButton();
+                ed.mouseClicked(b.x() + b.w() / 2.0, b.y() + b.h() / 2.0, 0, false);
+            });
+            ctx.waitTicks(3);
+            ctx.runOnClient(mc -> {
+                HudEditor ed = Platform.currentEditor();
+                var bb = ed.boundsOf(badge);
+                check(bb != null, "the badge is drawn in the editor");
+                check(!ed.modeButton().contains(bb.x() + bb.w() / 2.0, bb.y() + bb.h() / 2.0), "the editor's button does not cover the badge");
+                ed.mouseClicked(bb.x() + bb.w() / 2.0, bb.y() + bb.h() / 2.0, 0, false);
+                check(!ed.panelsVisible(), "still in the layout view");
+                check(!ed.selection().contains(badge), "the badge cannot be selected in the editor");
+                ed.mouseDragged(bb.x() + 60, bb.y() + 80);
+                ed.mouseReleased(bb.x() + 60, bb.y() + 80, 0);
+            });
+            ctx.takeScreenshot("cobalmoon-brand-editor");
+            check(ctx.computeOnClient(mc -> badge.layout().anchor == dev.cobalmoon.api.hud.Anchor.TOP_CENTER && badge.layout().offsetX == 0),
+                    "dragging does not move it");
+            ctx.runOnClient(mc -> {
+                HudEditor ed = Platform.currentEditor();
+                ed.setLayoutMode(false);
+                var menu = ed.menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(brand);
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-brand");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                for (var st : brand.settings()) st.reset();
+            });
+            ctx.waitTicks(3);
+        }
+
+        // --- Landing FX: walking never triggers it; a real jump does (three presets); a fall only when asked.
+        {
+            server.runCommand("tp @p 190.5 -60 190.5 0 25");
+            var lf = (dev.cobalmoon.core.modules.LandingFx) module("landing_fx");
+            ctx.runOnClient(mc -> {
+                lf.setEnabled(true);
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+            });
+            ctx.waitTicks(10);
+            long start = ctx.computeOnClient(mc -> lf.landings());
+            ctx.getInput().holdKey(o -> o.keyUp);
+            ctx.waitTicks(20);
+            ctx.getInput().releaseKey(o -> o.keyUp);
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> lf.landings()) == start, "walking does not trigger Landing FX");
+            // some uneven ground for the shock wave: a one-block step and a slab
+            server.runCommand("fill 193 -60 187 194 -60 193 minecraft:stone");
+            server.runCommand("setblock 187 -60 191 minecraft:smooth_stone_slab");
+            String[] presets = {"COBALT_RING", "STAR_IMPACT", "BLOCK_BURST", "SHOCK_WAVE"};
+            for (String preset : presets) {
+                ctx.runOnClient(mc -> lf.apply(dev.cobalmoon.core.modules.LandingFx.Preset.valueOf(preset)));
+                long jumpsBefore = ctx.computeOnClient(mc -> lf.landings());
+                ctx.getInput().holdKey(o -> o.keyJump);
+                ctx.waitTicks(2);
+                ctx.getInput().releaseKey(o -> o.keyJump);
+                ctx.waitFor(mc -> lf.landings() > jumpsBefore, 60);
+                ctx.waitTicks(preset.equals("SHOCK_WAVE") ? 9 : 3);
+                ctx.takeScreenshot("cobalmoon-landing-" + preset.toLowerCase(java.util.Locale.ROOT));
+                check(ctx.computeOnClient(mc -> lf.quadsDrawn()) > 0, "the wave is drawn: " + preset);
+                ctx.waitTicks(20);
+            }
+            // more symbols, spinning, started directly where the player stands
+            ctx.runOnClient(mc -> {
+                lf.apply(dev.cobalmoon.core.modules.LandingFx.Preset.COBALT_RING);
+                lf.setting("spin").fromJson("CLOCKWISE");
+                lf.setting("duration").fromJson(1.2);
+            });
+            for (String shape : new String[]{"MOON", "HEART", "SNOWFLAKE", "SPIRAL"}) {
+                ctx.runOnClient(mc -> {
+                    lf.setting("shape").fromJson(shape);
+                    lf.trigger(mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot());
+                });
+                ctx.waitTicks(6);
+                ctx.takeScreenshot("cobalmoon-landing-shape-" + shape.toLowerCase(java.util.Locale.ROOT));
+            }
+            ctx.runOnClient(mc -> lf.apply(dev.cobalmoon.core.modules.LandingFx.Preset.COBALT_RING));
+            server.runCommand("fill 187 -60 187 194 -60 193 minecraft:air");
+            ctx.waitTicks(25);
+            // a fall of five blocks: nothing while falls are off, a wave once they are on
+            double[] landAt = ctx.computeOnClient(mc -> new double[]{mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+            long beforeFall = ctx.computeOnClient(mc -> lf.landings());
+            server.runCommand(String.format(java.util.Locale.ROOT, "tp @p %.3f %.3f %.3f 0 25", landAt[0], landAt[1] + 5, landAt[2]));
+            ctx.waitFor(mc -> mc.player.onGround() && mc.player.getY() < landAt[1] + 0.1, 100);
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> lf.landings()) == beforeFall, "falls are off by default");
+            ctx.runOnClient(mc -> lf.setting("on_fall").fromJson(true));
+            server.runCommand(String.format(java.util.Locale.ROOT, "tp @p %.3f %.3f %.3f 0 25", landAt[0], landAt[1] + 5, landAt[2]));
+            ctx.waitFor(mc -> lf.landings() > beforeFall, 100);
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(lf);
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-landing");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                for (var st : lf.settings()) st.reset();
+                lf.setEnabled(false);
             });
             ctx.waitTicks(3);
         }

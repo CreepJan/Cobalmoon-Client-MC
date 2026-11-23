@@ -47,6 +47,11 @@ public final class Platform {
         return Minecraft.getInstance().screen instanceof EditorScreen;
     }
 
+    /** Re-lays out the GUI after the GUI scale changed. */
+    public static void resizeGui() {
+        Minecraft.getInstance().resizeDisplay();
+    }
+
     /** Whether the HUD is hidden (F1). */
     public static boolean hudHidden() {
         return Minecraft.getInstance().options.hideGui;
@@ -110,6 +115,16 @@ public final class Platform {
         net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
             var m = dev.cobalmoon.core.modules.TargetRing.module();
             if (m == null || !m.isEnabled() || ctx.consumers() == null) return;
+            var cam = ctx.worldState().cameraRenderState.pos;
+            m.draw(ctx.matrices().last(), ctx.consumers().getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads()), cam);
+        });
+    }
+
+    /** Landing FX: the landing waves, drawn after the entities (depth-tested, so walls hide them). */
+    public static void registerLandingFx() {
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.LandingFx.module();
+            if (m == null || !m.isEnabled() || m.activeWaves() == 0 || ctx.consumers() == null) return;
             var cam = ctx.worldState().cameraRenderState.pos;
             m.draw(ctx.matrices().last(), ctx.consumers().getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads()), cam);
         });
