@@ -84,6 +84,9 @@ public interface GuiCanvas extends HudCanvas {
      */
     void uiText(String text, int x, int y, int size, boolean bold, int argb);
 
+    /** Minecraft text with its own style (font, colour) at GUI scale; the style's colour wins over {@code argb}'s. */
+    default void component(net.minecraft.network.chat.Component text, int x, int y, int argb) {}
+
     /** Width of {@link #uiText} text. */
     int uiWidth(String text, int size, boolean bold);
 

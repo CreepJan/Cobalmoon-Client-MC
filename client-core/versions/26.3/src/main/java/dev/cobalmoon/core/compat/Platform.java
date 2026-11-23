@@ -47,6 +47,11 @@ public final class Platform {
         return Minecraft.getInstance().gui.screen() instanceof EditorScreen;
     }
 
+    /** Whether the HUD is hidden (F1). */
+    public static boolean hudHidden() {
+        return Minecraft.getInstance().gui.hud.isHidden();
+    }
+
     public static boolean firstPerson() {
         return Minecraft.getInstance().options.getCameraType().isFirstPerson();
     }
@@ -225,6 +230,36 @@ public final class Platform {
     /** Adds a widget (drawn and clickable) to a screen that has just been set up. */
     public static void addWidget(net.minecraft.client.gui.screens.Screen screen, net.minecraft.client.gui.components.AbstractWidget w) {
         net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(screen).add(w);
+    }
+
+    /** 3D Skins: the system's file picker for .bbmodel files; {@code done} gets the path, or null if cancelled. */
+    public static void pickModelFile(String title, String filterName, java.util.function.Consumer<String> done) {
+        if (pickerCallback != null) return; // one picker at a time
+        var filters = org.lwjgl.sdl.SDL_DialogFileFilter.malloc(1);
+        java.nio.ByteBuffer name = org.lwjgl.system.MemoryUtil.memUTF8(filterName), pattern = org.lwjgl.system.MemoryUtil.memUTF8("bbmodel");
+        filters.get(0).name(name).pattern(pattern);
+        pickerCallback = org.lwjgl.sdl.SDL_DialogFileCallback.create((userdata, list, filter) -> {
+            String picked = null;
+            if (list != 0) {
+                long first = org.lwjgl.system.MemoryUtil.memGetAddress(list);
+                if (first != 0) picked = org.lwjgl.system.MemoryUtil.memUTF8(first);
+            }
+            String result = picked;
+            Minecraft.getInstance().execute(() -> {
+                done.accept(result);
+                if (pickerCallback != null) pickerCallback.free();
+                pickerCallback = null;
+                filters.free();
+                org.lwjgl.system.MemoryUtil.memFree(name);
+                org.lwjgl.system.MemoryUtil.memFree(pattern);
+            });
+        });
+        org.lwjgl.sdl.SDLDialog.SDL_ShowOpenFileDialog(pickerCallback, 0L, 0L, filters, (CharSequence) null, false);
+    }
+
+    /** 3D Skins: how a model's texture is drawn (cut-out, both sides, entity lighting). */
+    public static net.minecraft.client.renderer.rendertype.RenderType modelRenderType(net.minecraft.resources.Identifier texture) {
+        return net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(texture);
     }
 
     /** Inventory Tweaks: puts the (free) cursor at (x, y) in window pixels. */

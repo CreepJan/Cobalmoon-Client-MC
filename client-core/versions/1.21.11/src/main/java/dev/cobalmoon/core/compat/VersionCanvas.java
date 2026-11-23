@@ -31,6 +31,12 @@ public final class VersionCanvas implements GuiCanvas {
     }
 
     @Override
+    public void component(net.minecraft.network.chat.Component text, int x, int y, int argb) {
+        int c = GuiCanvas.mulAlpha(argb, alpha);
+        if ((c >>> 24) > 3) g.drawString(font, text, x, y, c, false);
+    }
+
+    @Override
     public void fill(int x1, int y1, int x2, int y2, int argb) {
         int c = GuiCanvas.mulAlpha(argb, alpha);
         if ((c >>> 24) != 0) g.fill(x1, y1, x2, y2, c);

@@ -47,6 +47,11 @@ public final class Platform {
         return Minecraft.getInstance().screen instanceof EditorScreen;
     }
 
+    /** Whether the HUD is hidden (F1). */
+    public static boolean hudHidden() {
+        return Minecraft.getInstance().options.hideGui;
+    }
+
     public static boolean firstPerson() {
         return Minecraft.getInstance().options.getCameraType().isFirstPerson();
     }
@@ -198,6 +203,29 @@ public final class Platform {
     /** Adds a widget (drawn and clickable) to a screen that has just been set up. */
     public static void addWidget(net.minecraft.client.gui.screens.Screen screen, net.minecraft.client.gui.components.AbstractWidget w) {
         net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(screen).add(w);
+    }
+
+    /** 3D Skins: the system's file picker for .bbmodel files; {@code done} gets the path, or null if cancelled. */
+    public static void pickModelFile(String title, String filterName, java.util.function.Consumer<String> done) {
+        Thread t = new Thread(() -> {
+            String path = null;
+            try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+                var filters = stack.mallocPointer(1);
+                filters.put(stack.UTF8("*.bbmodel")).flip();
+                path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(title, "", filters, filterName, false);
+            } catch (Throwable e) {
+                dev.cobalmoon.core.CobalmoonClient.LOG.warn("File picker failed", e);
+            }
+            String picked = path;
+            Minecraft.getInstance().execute(() -> done.accept(picked));
+        }, "Cobalmoon file picker");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** 3D Skins: how a model's texture is drawn (cut-out, both sides, entity lighting). */
+    public static net.minecraft.client.renderer.rendertype.RenderType modelRenderType(net.minecraft.resources.Identifier texture) {
+        return net.minecraft.client.renderer.rendertype.RenderTypes.entityCutoutNoCull(texture);
     }
 
     /** Inventory Tweaks: puts the (free) cursor at (x, y) in window pixels. */

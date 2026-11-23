@@ -172,6 +172,8 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.ChatPlus());
         modules.register(new dev.cobalmoon.core.modules.NickHider());
         modules.register(new dev.cobalmoon.core.modules.TierTagger());
+        modules.register(new dev.cobalmoon.core.modules.Skins3D(store.root().resolve("models3d")));
+        modules.register(new dev.cobalmoon.core.modules.NameTags());
         dev.cobalmoon.core.modules.InventoryTweaks invTweaks = modules.register(new dev.cobalmoon.core.modules.InventoryTweaks());
         dev.cobalmoon.core.modules.InventoryTweaks.register();
         dev.cobalmoon.core.modules.AudioSubtitles subtitles = modules.register(new dev.cobalmoon.core.modules.AudioSubtitles());

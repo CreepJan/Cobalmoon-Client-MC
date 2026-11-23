@@ -1411,6 +1411,8 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.InventoryTweaks itw) inventoryEditor(c, itw);
         if (m instanceof dev.cobalmoon.core.modules.F3Display f3) f3Editor(c, f3);
         if (m instanceof dev.cobalmoon.core.modules.FovChanger fc) fovEditor(c, fc);
+        if (m instanceof dev.cobalmoon.core.modules.Skins3D s3) skins3dEditor(c, s3);
+        if (m instanceof dev.cobalmoon.core.modules.NameTags nt) nameTagsEditor(c, nt);
         if (m instanceof dev.cobalmoon.core.modules.TierTagger tt) {
             infoRow(c, Tr.of("cobalmoon.tiers.source"), WARN);
             String[] titles = {"cobalmoon.tiers.section.network", "cobalmoon.tiers.section.tags", "cobalmoon.tiers.section.colors"};
@@ -1530,6 +1532,8 @@ public final class ClientMenu {
                 || m instanceof dev.cobalmoon.core.modules.ChatPlus
                 || m instanceof dev.cobalmoon.core.modules.NickHider
                 || m instanceof dev.cobalmoon.core.modules.TierTagger
+                || m instanceof dev.cobalmoon.core.modules.Skins3D
+                || m instanceof dev.cobalmoon.core.modules.NameTags
                 || m instanceof dev.cobalmoon.core.modules.Cosmetics
                 || m instanceof dev.cobalmoon.core.modules.AudioSubtitles
                 || m instanceof dev.cobalmoon.core.modules.HealthIndicators ? List.of() // their own sections
@@ -2679,6 +2683,185 @@ public final class ClientMenu {
             modules.markDirty(as);
         });
         infoRow(c, Tr.of("cobalmoon.subtitles.help"), FAINT);
+    }
+
+    // ---- 3D Skins editor ------------------------------------------------------------------------------------
+
+    private String skinConfirmDelete, skinStatus;
+    private boolean skinStatusWarn, skinPicking;
+
+    /** The active file and any problem, a 3D preview, the model list (import, remove, folder, reload) and the fit. */
+    private void nameTagsEditor(GuiCanvas c, dev.cobalmoon.core.modules.NameTags nt) {
+        infoRow(c, Tr.of("cobalmoon.nametags.local"), WARN);
+        if (!nt.isEnabled()) infoRow(c, Tr.of("cobalmoon.nametags.off"), MUTED);
+
+        section(c, Tr.of("cobalmoon.nametags.section.preview"));
+        int ph = d(96);
+        if (!measuring) {
+            c.fill(rx, cy, rx + rw, cy + ph, 0x330A1226);
+            net.minecraft.network.chat.Component t = nt.previewText();
+            var font = net.minecraft.client.Minecraft.getInstance().font;
+            int w = Math.max(1, font.width(t));
+            // like in the world: 9 px text on Minecraft's dark backdrop, grown by the chosen size (kept inside the box)
+            float sc = Math.min(1.8f * dp * nt.scale(), Math.min((rw - d(24)) / (float) (w + 2), (ph - d(30)) / 10f));
+            float x = rx + rw / 2f - (w + 2) * sc / 2f, y = cy + (ph - d(18)) / 2f - 5 * sc;
+            c.push(x, y, sc);
+            c.fill(0, 0, w + 2, 10, 0x40000000);
+            c.component(t, 1, 1, 0xFFFFFFFF);
+            c.pop();
+            String note = Tr.of(nt.larpText() != null ? "cobalmoon.nametags.showing_larp" : "cobalmoon.nametags.showing_real");
+            text(c, Glass.ellipsize(c, note, rw - d(20), fs(11), false), rx + d(10), cy + ph - d(18), fs(11), false, FAINT);
+        }
+        cy += ph + d(6);
+
+        String[] titles = {"cobalmoon.nametags.section.look", "cobalmoon.nametags.section.larp"};
+        var sections = nt.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            if (i == 1 && !nt.isEnabled()) noteBox(c, Tr.of("cobalmoon.nametags.larp_needs"), WARN);
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, nt);
+            if (i == 1 && nt.larpSetting().get()) {
+                if (nt.larpText() == null) infoRow(c, Tr.of("cobalmoon.nametags.larp_empty"), MUTED);
+                infoRow(c, Tr.of("cobalmoon.nametags.larp_limit", dev.cobalmoon.core.modules.NameTags.MAX_LARP), FAINT);
+            }
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : nt.settings()) s.reset();
+            modules.markDirty(nt);
+        });
+        infoRow(c, Tr.of("cobalmoon.nametags.help"), FAINT);
+    }
+
+    private void skins3dEditor(GuiCanvas c, dev.cobalmoon.core.modules.Skins3D s3) {
+        var lib = s3.library();
+        var cur = lib.current();
+        String problem = s3.problem();
+        if (!s3.isEnabled()) infoRow(c, Tr.of("cobalmoon.skins3d.off"), MUTED);
+        else if (problem != null) {
+            String msg = problem.startsWith("missing:") ? Tr.of("cobalmoon.skins3d.missing", problem.substring(8)) : Tr.of("cobalmoon.skins3d.error", problem);
+            noteBox(c, msg, WARN);
+        } else if (lib.loading()) infoRow(c, Tr.of("cobalmoon.skins3d.loading"), MUTED);
+        else if (cur != null) {
+            var md = cur.model();
+            infoRow(c, Tr.of("cobalmoon.skins3d.active", lib.nameOf(cur.id()), md.cubes, md.bones, md.textures.size()), OK);
+            if (md.skippedMeshes > 0) noteBox(c, Tr.of("cobalmoon.skins3d.meshes", md.skippedMeshes), WARN);
+            if (md.animations > 0) infoRow(c, Tr.of(md.hasPose ? "cobalmoon.skins3d.pose_used" : "cobalmoon.skins3d.anims_unused"), FAINT);
+        }
+
+        section(c, Tr.of("cobalmoon.skins3d.section.preview"));
+        int ph = d(150);
+        if (!measuring) {
+            c.fill(rx, cy, rx + rw, cy + ph, 0x330A1226);
+            if (s3.isEnabled() && cur != null) {
+                dev.cobalmoon.core.modules.Skins3D.preview(c, rx, cy + d(4), rx + rw, cy + ph - d(4),
+                        Math.round(d(70) * s3.previewZoom()), s3.previewYaw());
+            } else {
+                text(c, Tr.of("cobalmoon.skins3d.no_preview"), rx + d(10), cy + ph / 2 - fs(12) / 2, fs(12), false, FAINT);
+            }
+        }
+        cy += ph + d(6);
+        for (Setting<?> s : s3.previewSettings()) settingRow(c, s, s3);
+
+        section(c, Tr.of("cobalmoon.skins3d.section.models"));
+        String chosen = s3.modelSetting().get();
+        int rowH = d(30), g = d(6);
+        for (var e : lib.entries()) {
+            boolean sel = e.id().equals(chosen), hov = hover(rx, cy, rw, rowH);
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, rw, rowH, d(8), sel ? 0x402D55E0 : hov ? 0x1EA9C1FF : 0x10A9C1FF);
+                RoundRect.ring(c, rx, cy, rw, rowH, d(8), sel ? COBALT_SOFT : BORDER);
+            }
+            int tw = e.builtin() ? 0 : d(64);
+            String label = e.name() + (e.builtin() ? "  \u00b7 " + Tr.of("cobalmoon.skins3d.builtin") : "");
+            text(c, Glass.ellipsize(c, label, rw - tw - d(30), fs(12), sel), rx + d(12), cy + (rowH - fs(12)) / 2, fs(12), sel, sel ? TEXT : MUTED);
+            hit(rx, cy, rw - tw - d(8), rowH, () -> { s3.modelSetting().set(e.id()); skinConfirmDelete = null; modules.markDirty(s3); });
+            if (!e.builtin()) {
+                int bx = rx + rw - tw - d(4), by = cy + d(4);
+                if (!measuring) Glass.button(c, bx, by, tw, rowH - d(8), Tr.of("cobalmoon.skins3d.remove"), false, hover(bx, by, tw, rowH - d(8)), true, fs(11));
+                hit(bx, by, tw, rowH - d(8), () -> skinConfirmDelete = e.id());
+            }
+            cy += rowH + g;
+            if (e.id().equals(skinConfirmDelete)) {
+                text(c, Glass.ellipsize(c, Tr.of("cobalmoon.skins3d.confirm_remove", e.name()), rw, fs(12), false), rx, cy, fs(12), false, WARN);
+                cy += fs(12) + d(6);
+                int half = (rw - g) / 2, bh = d(30);
+                if (!measuring) {
+                    Glass.button(c, rx, cy, half, bh, Tr.of("cobalmoon.cfg.delete_yes"), false, hover(rx, cy, half, bh), true, fs(12));
+                    Glass.button(c, rx + half + g, cy, rw - half - g, bh, Tr.of("cobalmoon.cfg.cancel"), true, hover(rx + half + g, cy, rw - half - g, bh), true, fs(12));
+                }
+                hit(rx, cy, half, bh, () -> {
+                    try {
+                        lib.delete(e.id());
+                        if (s3.modelSetting().get().equals(e.id())) s3.modelSetting().set(dev.cobalmoon.core.skin3d.SkinLibrary.BUILTIN_VERITY);
+                        modules.markDirty(s3);
+                        skinSay(Tr.of("cobalmoon.skins3d.removed", e.name()), false);
+                    } catch (java.io.IOException ex) {
+                        skinSay(Tr.of("cobalmoon.skins3d.error", ex.getMessage()), true);
+                    }
+                    skinConfirmDelete = null;
+                });
+                hit(rx + half + g, cy, rw - half - g, bh, () -> skinConfirmDelete = null);
+                cy += bh + d(8);
+            }
+        }
+        buttonRow(c, Tr.of(skinPicking ? "cobalmoon.skins3d.picking" : "cobalmoon.skins3d.import"), true, () -> skinImport(s3));
+        buttonRow(c, Tr.of("cobalmoon.skins3d.open_folder"), false, () -> {
+            try {
+                java.nio.file.Files.createDirectories(lib.folder());
+                dev.cobalmoon.core.compat.Platform.openFolder(lib.folder());
+            } catch (java.io.IOException | RuntimeException ex) {
+                skinSay(Tr.of("cobalmoon.skins3d.error", ex.getMessage()), true);
+            }
+        });
+        buttonRow(c, Tr.of("cobalmoon.skins3d.reload"), false, () -> {
+            lib.unload();
+            if (s3.isEnabled()) s3.loadChosen();
+            skinSay(Tr.of("cobalmoon.skins3d.reloaded"), false);
+        });
+        if (skinStatus != null) infoRow(c, skinStatus, skinStatusWarn ? WARN : OK);
+        infoRow(c, Tr.of("cobalmoon.skins3d.formats"), FAINT);
+
+        String[] titles = {"cobalmoon.skins3d.section.fit", "cobalmoon.skins3d.section.motion"};
+        var sections = s3.fitSettings();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) settingRow(c, s, s3);
+        }
+        buttonRow(c, Tr.of("cobalmoon.skins3d.reset"), false, () -> {
+            s3.resetFit();
+            modules.markDirty(s3);
+        });
+        infoRow(c, Tr.of("cobalmoon.skins3d.help"), FAINT);
+    }
+
+    private void skinSay(String s, boolean warn) {
+        skinStatus = s;
+        skinStatusWarn = warn;
+    }
+
+    private void skinImport(dev.cobalmoon.core.modules.Skins3D s3) {
+        if (skinPicking) return;
+        skinPicking = true;
+        dev.cobalmoon.core.compat.Platform.pickModelFile(Tr.of("cobalmoon.skins3d.import"), Tr.of("cobalmoon.skins3d.filter"), picked -> {
+            skinPicking = false;
+            if (picked == null) return;
+            java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return s3.library().importFile(java.nio.file.Path.of(picked));
+                } catch (Exception ex) {
+                    throw new java.util.concurrent.CompletionException(ex);
+                }
+            }).whenComplete((id, err) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
+                if (err != null) {
+                    Throwable cause = err.getCause() != null ? err.getCause() : err;
+                    skinSay(Tr.of("cobalmoon.skins3d.import_failed", cause.getMessage()), true);
+                    return;
+                }
+                s3.modelSetting().set(id);
+                modules.markDirty(s3);
+                skinSay(Tr.of("cobalmoon.skins3d.imported", s3.library().nameOf(id)), false);
+            }));
+        });
     }
 
     // ---- Kill Sounds editor ------------------------------------------------------------------------------

@@ -85,6 +85,9 @@ public final class MobSize extends Module {
 
     public static void enterGui() { inGui++; }
 
+    /** Whether Minecraft's inventory model routine (inventory, Player Model) is drawing right now. */
+    public static boolean inGui() { return inGui > 0; }
+
     public static void leaveGui() { inGui = Math.max(0, inGui - 1); }
 
     /** How much bigger to draw {@code e} (1 = as it is). Never in menus, never outside the limits. */

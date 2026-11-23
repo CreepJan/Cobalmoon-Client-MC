@@ -2485,6 +2485,116 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             });
         }
 
+        // --- 3D Skins: Verity instead of the player in third person; first person and the player's box untouched.
+        {
+            server.runCommand("tp @p 160.5 -60 160.5 0 0");
+            ctx.runOnClient(mc -> module("skins_3d").setEnabled(true));
+            ctx.waitFor(mc -> ((dev.cobalmoon.core.modules.Skins3D) module("skins_3d")).library().current() != null, 200);
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-skins3d-front");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-skins3d-back");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-skins3d-first-person");
+            check(ctx.computeOnClient(mc -> Math.abs(mc.player.getBbHeight() - 1.8f) < 0.01f), "the player's box is unchanged");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("skins_3d"));
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-skins3d");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var sk = module("skins_3d");
+                for (var st : sk.settings()) st.reset();
+                sk.setEnabled(false);
+            });
+            ctx.waitTicks(3);
+        }
+
+        // --- Name Tags: your own name above you in third person (style, LARP text), never in first person; nothing else changes.
+        {
+            server.runCommand("tp @p 170.5 -60 170.5 0 0");
+            String account = ctx.computeOnClient(mc -> mc.player.getGameProfile().name());
+            String user = ctx.computeOnClient(mc -> mc.getUser().getName());
+            ctx.runOnClient(mc -> {
+                module("name_tags").setEnabled(true);
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+            });
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.NameTags.showOwn(mc.player)), "your own tag is shown in third person");
+            ctx.takeScreenshot("cobalmoon-nametags-front");
+            // a wall between the camera and the tag (not the player's eyes): the tag must be hidden, not drawn through it
+            server.runCommand("fill 169 -58 172 171 -57 172 minecraft:stone");
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-nametags-wall");
+            server.runCommand("fill 169 -58 172 171 -57 172 minecraft:air");
+            ctx.runOnClient(mc -> {
+                var nt = module("name_tags");
+                nt.setting("font").fromJson("INTER_BOLD");
+                nt.setting("color").fromJson("#FFD54A");
+                nt.setting("size").fromJson(1.6);
+                nt.setting("height").fromJson(0.3);
+                nt.setting("larp").fromJson(true);
+                nt.setting("larp_name").fromJson("Sir\u0007 Cobalt\u00a7k  the Bold");
+            });
+            check(ctx.computeOnClient(mc -> "Sir Cobalt the Bold".equals(((dev.cobalmoon.core.modules.NameTags) module("name_tags")).larpText())),
+                    "LARP text cleaned");
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-nametags-larp");
+            check(ctx.computeOnClient(mc -> mc.player.getGameProfile().name().equals(account) && mc.getUser().getName().equals(user)
+                    && mc.player.getName().getString().equals(account)), "account and player name untouched by LARP Mode");
+            check(ctx.computeOnClient(mc -> {
+                var info = mc.getConnection().getPlayerInfo(mc.player.getUUID());
+                return info != null && info.getProfile().name().equals(account);
+            }), "tab list keeps the real name");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-nametags-back");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.NameTags.showOwn(mc.player)), "no own tag in first person");
+            // with 3D Skins the model replaces the player, the tag stays
+            ctx.runOnClient(mc -> {
+                module("skins_3d").setEnabled(true);
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+            });
+            ctx.waitFor(mc -> ((dev.cobalmoon.core.modules.Skins3D) module("skins_3d")).library().current() != null, 200);
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-nametags-skins3d");
+            ctx.runOnClient(mc -> {
+                module("skins_3d").setEnabled(false);
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+            });
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("name_tags"));
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-nametags");
+            ctx.runOnClient(mc -> {
+                ((dev.cobalmoon.api.setting.ActionSetting) module("name_tags").setting("real_name")).run();
+            });
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.NameTags) module("name_tags")).larpText() == null),
+                    "\"use my real name\" brings the real name back at once");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var nt = module("name_tags");
+                for (var st : nt.settings()) st.reset();
+                nt.setEnabled(false);
+            });
+            ctx.waitTicks(3);
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
         int savedAccent = ctx.computeOnClient(mc -> {
