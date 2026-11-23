@@ -120,6 +120,16 @@ public final class Platform {
         });
     }
 
+    /** Trails: your trail, drawn after the entities (depth-tested, so walls hide it). */
+    public static void registerTrails() {
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.Trails.module();
+            if (m == null || !m.isEnabled() || ctx.consumers() == null) return;
+            var cam = ctx.worldState().cameraRenderState.pos;
+            m.draw(ctx.matrices().last(), ctx.consumers().getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads()), cam);
+        });
+    }
+
     /** Landing FX: the landing waves, drawn after the entities (depth-tested, so walls hide them). */
     public static void registerLandingFx() {
         net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {

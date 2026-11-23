@@ -2779,6 +2779,48 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(3);
         }
 
+        // --- Trails: a trail behind the walking player for each preset; standing still adds nothing; off clears it.
+        {
+            var trails = (dev.cobalmoon.core.modules.Trails) module("trails");
+            ctx.runOnClient(mc -> {
+                trails.setEnabled(true);
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+            });
+            String[] trailPresets = {"COBALT_RIBBON", "NEON_TRAIL", "FOOTSTEPS", "STARDUST", "PRISM"};
+            for (String preset : trailPresets) {
+                server.runCommand("tp @p 210.5 -60 210.5 0 30");
+                ctx.runOnClient(mc -> trails.apply(dev.cobalmoon.core.modules.Trails.Preset.valueOf(preset)));
+                ctx.waitTicks(5);
+                ctx.getInput().holdKey(o -> o.keyLeft);
+                ctx.waitTicks(preset.equals("FOOTSTEPS") ? 30 : 22);
+                ctx.takeScreenshot("cobalmoon-trails-" + preset.toLowerCase(java.util.Locale.ROOT));
+                ctx.getInput().releaseKey(o -> o.keyLeft);
+                check(ctx.computeOnClient(mc -> trails.samples()) > 10, "the trail follows the player: " + preset);
+                check(ctx.computeOnClient(mc -> trails.drawnQuads()) > 0, "the trail is drawn: " + preset);
+            }
+            ctx.waitTicks(10);
+            int still = ctx.computeOnClient(mc -> trails.samples());
+            ctx.waitTicks(20);
+            check(ctx.computeOnClient(mc -> trails.samples()) <= still, "standing still adds no points");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(trails);
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-trails");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                trails.setEnabled(false);
+            });
+            check(ctx.computeOnClient(mc -> trails.samples()) == 0, "turning Trails off clears the trail");
+            ctx.runOnClient(mc -> { for (var st : trails.settings()) st.reset(); });
+            ctx.waitTicks(3);
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
         int savedAccent = ctx.computeOnClient(mc -> {

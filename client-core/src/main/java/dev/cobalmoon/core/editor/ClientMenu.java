@@ -1419,6 +1419,7 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.Skins3D s3) skins3dEditor(c, s3);
         if (m instanceof dev.cobalmoon.core.modules.NameTags nt) nameTagsEditor(c, nt);
         if (m instanceof dev.cobalmoon.core.modules.LandingFx lf) landingEditor(c, lf);
+        if (m instanceof dev.cobalmoon.core.modules.Trails tr) trailsEditor(c, tr);
         if (m instanceof dev.cobalmoon.core.modules.TierTagger tt) {
             infoRow(c, Tr.of("cobalmoon.tiers.source"), WARN);
             String[] titles = {"cobalmoon.tiers.section.network", "cobalmoon.tiers.section.tags", "cobalmoon.tiers.section.colors"};
@@ -1542,6 +1543,7 @@ public final class ClientMenu {
                 || m instanceof dev.cobalmoon.core.modules.NameTags
                 || m instanceof dev.cobalmoon.core.modules.BrandHud
                 || m instanceof dev.cobalmoon.core.modules.LandingFx
+                || m instanceof dev.cobalmoon.core.modules.Trails
                 || m instanceof dev.cobalmoon.core.modules.Cosmetics
                 || m instanceof dev.cobalmoon.core.modules.AudioSubtitles
                 || m instanceof dev.cobalmoon.core.modules.HealthIndicators ? List.of() // their own sections
@@ -2760,15 +2762,100 @@ public final class ClientMenu {
             }
             int argb = dev.cobalmoon.core.landing.LandingGeometry.mixArgb(c0, c2);
             if (!on) argb = (argb & 0x00FFFFFF) | (((argb >>> 24) / 3) << 24);
-            float minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
-            for (float[] q : pts) { minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }
-            if (maxY - minY >= 3) polyFill(c, pts, argb);
-            else { // seen almost edge-on (thin lines on the ground): a line along its length
-                float w0 = (float) Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
-                line(c, (pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2, (pts[2][0] + pts[3][0]) / 2, (pts[2][1] + pts[3][1]) / 2,
-                        Math.max(1.5f, w0), argb);
-            }
+            previewQuad(c, pts, argb);
         });
+        if (!on) {
+            String s = Tr.of("cobalmoon.menu.preview_off");
+            int sw = Math.min(w - d(20), c.uiWidth(s, fs(11), false));
+            c.uiText(Glass.ellipsize(c, s, w - d(20), fs(11), false), x + (w - sw) / 2, y + d(10), fs(11), false, FAINT);
+        }
+    }
+
+    /** A projected quad of an effect preview; seen almost edge-on (thin lines on the ground) it becomes a line. */
+    private void previewQuad(GuiCanvas c, float[][] pts, int argb) {
+        float minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        for (float[] q : pts) { minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }
+        if (maxY - minY >= 3) polyFill(c, pts, argb);
+        else {
+            float w0 = (float) Math.hypot(pts[0][0] - pts[1][0], pts[0][1] - pts[1][1]);
+            line(c, (pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2, (pts[2][0] + pts[3][0]) / 2, (pts[2][1] + pts[3][1]) / 2,
+                    Math.max(1.5f, w0), argb);
+        }
+    }
+
+    private void trailsEditor(GuiCanvas c, dev.cobalmoon.core.modules.Trails tr) {
+        infoRow(c, Tr.of("cobalmoon.trails.local"), MUTED);
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(170);
+        if (!measuring) trailsPreview(c, rx, cy, rw, bh, tr);
+        cy += bh + d(10);
+
+        section(c, Tr.of("cobalmoon.trails.presets"));
+        var chosen = tr.selectedPreset();
+        boolean same = tr.presetUnchanged();
+        var presets = dev.cobalmoon.core.modules.Trails.Preset.values();
+        int g = d(6), bw = (rw - g) / 2, bhh = d(32), shown = 0;
+        for (var pr : presets) {
+            if (pr == dev.cobalmoon.core.modules.Trails.Preset.CUSTOM) continue;
+            int col = shown % 2, bx = rx + col * (bw + g), w = col == 1 ? rw - bw - g : bw;
+            if (!measuring) Glass.button(c, bx, cy, w, bhh, Tr.of("cobalmoon.trails.preset." + pr.name().toLowerCase(Locale.ROOT)),
+                    pr == chosen, hover(bx, cy, w, bhh), true, fs(12));
+            hit(bx, cy, w, bhh, () -> { tr.apply(pr); modules.markDirty(tr); });
+            shown++;
+            if (col == 1) cy += bhh + g;
+        }
+        if (shown % 2 == 1) cy += bhh + g;
+        String state = chosen == dev.cobalmoon.core.modules.Trails.Preset.CUSTOM ? Tr.of("cobalmoon.trails.preset_custom")
+                : Tr.of(same ? "cobalmoon.trails.preset_selected" : "cobalmoon.trails.preset_edited",
+                Tr.of("cobalmoon.trails.preset." + chosen.name().toLowerCase(Locale.ROOT)));
+        infoRow(c, state, FAINT);
+
+        String[] titles = {"cobalmoon.trails.section.style", "cobalmoon.trails.section.when", "cobalmoon.trails.section.size",
+                "cobalmoon.trails.section.style_options", "cobalmoon.trails.section.colour"};
+        var sections = tr.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            if (sections.get(i).stream().allMatch(Setting::isHidden)) continue;
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, tr);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : tr.settings()) s.reset();
+            modules.markDirty(tr);
+        });
+        infoRow(c, Tr.of("cobalmoon.trails.help"), FAINT);
+    }
+
+    /** The trail of a walker going round a figure of eight, seen from a little above, with the same settings as in game. */
+    private void trailsPreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.Trails tr) {
+        RoundRect.gradient(c, x, y, w, h, d(10), 0xE6142046, 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        long now = System.nanoTime();
+        float cx = x + w / 2f, base = y + h * 0.66f;
+        float scale = Math.min(w / 5.2f, h / 2.6f);
+        double e = Math.toRadians(35);
+        float ce = (float) Math.cos(e), se = (float) Math.sin(e);
+        double[] cam = {0, 12 * se, 12 * ce};
+        boolean on = tr.isEnabled();
+        c.clip(x + 1, y + 1, x + w - 1, y + h - 1);
+        try {
+            tr.preview(now, cam, (xyz, c0, c1, c2, c3) -> {
+                float[][] pts = new float[4][];
+                for (int k = 0; k < 4; k++) {
+                    double px = xyz[k * 3] + cam[0], py = xyz[k * 3 + 1] + cam[1], pz = xyz[k * 3 + 2] + cam[2];
+                    pts[k] = new float[]{cx + (float) px * scale, base - (float) py * scale * ce + (float) pz * scale * se};
+                }
+                int argb = dev.cobalmoon.core.landing.LandingGeometry.mixArgb(c0, c2);
+                if (!on) argb = (argb & 0x00FFFFFF) | (((argb >>> 24) / 3) << 24);
+                previewQuad(c, pts, argb);
+            });
+            // the walker
+            double[] wk = dev.cobalmoon.core.modules.Trails.walkerNow(now);
+            float fx = cx + (float) wk[0] * scale, fy = base - (float) wk[1] * scale * ce + (float) wk[2] * scale * se;
+            int fw = Math.max(4, Math.round(scale * 0.35f)), fh = Math.round(scale * 1.6f * ce);
+            RoundRect.fill(c, Math.round(fx - fw / 2f), Math.round(fy - fh), fw, fh, Math.max(2, fw / 3), 0xCC2A3A66);
+        } finally {
+            c.endClip();
+        }
         if (!on) {
             String s = Tr.of("cobalmoon.menu.preview_off");
             int sw = Math.min(w - d(20), c.uiWidth(s, fs(11), false));

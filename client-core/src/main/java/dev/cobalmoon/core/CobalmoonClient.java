@@ -126,6 +126,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         Platform.registerBlockOverlay();
         Platform.registerTargetRing();
         Platform.registerLandingFx();
+        Platform.registerTrails();
         Platform.registerHitbox();
         Platform.registerDamageNumbers();
         Platform.registerScoreboard();
@@ -177,6 +178,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.Skins3D(store.root().resolve("models3d")));
         modules.register(new dev.cobalmoon.core.modules.NameTags());
         modules.register(new dev.cobalmoon.core.modules.LandingFx());
+        modules.register(new dev.cobalmoon.core.modules.Trails());
         dev.cobalmoon.core.modules.InventoryTweaks invTweaks = modules.register(new dev.cobalmoon.core.modules.InventoryTweaks());
         dev.cobalmoon.core.modules.InventoryTweaks.register();
         dev.cobalmoon.core.modules.AudioSubtitles subtitles = modules.register(new dev.cobalmoon.core.modules.AudioSubtitles());
