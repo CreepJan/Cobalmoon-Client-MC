@@ -24,5 +24,6 @@ abstract class HealthCameraMixin {
                                         Matrix4f viewRotation, Matrix4f projection, Matrix4f cullingProjection, GpuBufferSlice fog,
                                         Vector4f fogColor, boolean sky, CallbackInfo ci) {
         HealthIndicators.captureCamera(camera.position(), viewRotation, projection);
+        dev.cobalmoon.core.render.WorldCamera.capture(camera.position(), viewRotation, projection);
     }
 }

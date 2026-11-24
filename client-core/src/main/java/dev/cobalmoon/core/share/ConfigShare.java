@@ -86,6 +86,76 @@ public final class ConfigShare {
         return m;
     }
 
+    // ---- one module -------------------------------------------------------------------------------------
+
+    /** Codes for a single module: {@code CBMM1:} + the same packing. */
+    public static final String MODULE_PREFIX = "CBMM1:";
+
+    /** The position keys of a HUD layout (left out unless the position is shared too). */
+    static final Set<String> POSITION_KEYS = Set.of("anchor", "x", "y", "scale");
+
+    /** A decoded module code: which module and the state to apply. */
+    public record ModuleCode(String module, Map<String, Object> state) {}
+
+    /**
+     * The code of one module's settings and HUD appearance; its place on screen and whether it is on only when asked.
+     * Personal modules are refused. Tested.
+     */
+    public static String encodeModule(Module m, boolean withPosition, boolean withEnabled) {
+        if (NOT_SHARED.contains(m.id())) throw new IllegalArgumentException("this module is personal and is not shared");
+        return pack(MODULE_PREFIX, moduleData(m.id(), ModuleManager.snapshotOf(m), withPosition, withEnabled));
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> moduleData(String id, Map<String, Object> snapshot, boolean withPosition, boolean withEnabled) {
+        Map<String, Object> state = new LinkedHashMap<>(snapshot);
+        if (!withEnabled) state.remove("enabled");
+        if (!withPosition && state.get("hud") instanceof Map<?, ?> hud) {
+            Map<String, Object> h2 = new LinkedHashMap<>();
+            for (var e : hud.entrySet()) {
+                if (e.getValue() instanceof Map<?, ?> layout) {
+                    Map<String, Object> l2 = new LinkedHashMap<>((Map<String, Object>) layout);
+                    l2.keySet().removeAll(POSITION_KEYS);
+                    h2.put(String.valueOf(e.getKey()), l2);
+                }
+            }
+            state.put("hud", h2);
+        }
+        Map<String, Object> wrapped = new LinkedHashMap<>();
+        Map<String, Object> mods = new LinkedHashMap<>();
+        mods.put(id, state);
+        wrapped.put("modules", mods);
+        wrapped = dev.cobalmoon.core.modules.ChatMacros.stripPrivate(wrapped);
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("v", 1);
+        root.put("module", id);
+        root.put("state", ((Map<?, ?>) wrapped.get("modules")).get(id));
+        return root;
+    }
+
+    /** Parses a module code. Tested. */
+    public static ModuleCode decodeModule(String code) {
+        Map<String, Object> data = unpack(MODULE_PREFIX, code);
+        if (!(data.get("module") instanceof String id) || id.isBlank() || !(data.get("state") instanceof Map<?, ?> state)) {
+            throw new IllegalArgumentException("code has no module");
+        }
+        if (NOT_SHARED.contains(id)) throw new IllegalArgumentException("this module is personal and is not shared");
+        @SuppressWarnings("unchecked") Map<String, Object> s = (Map<String, Object>) state;
+        return new ModuleCode(id, s);
+    }
+
+    /** What kind of code a text is: a whole configuration, one module, a theme, or none. */
+    public enum Kind { CONFIG, MODULE, THEME, NONE }
+
+    public static Kind kindOf(String code) {
+        if (code == null) return Kind.NONE;
+        String c = code.strip();
+        if (c.startsWith(MODULE_PREFIX)) return Kind.MODULE;
+        if (c.startsWith(PREFIX)) return Kind.CONFIG;
+        if (c.startsWith(THEME_PREFIX)) return Kind.THEME;
+        return Kind.NONE;
+    }
+
     static String pack(String prefix, Map<String, Object> data) {
         byte[] json = GSON.toJson(data).getBytes(StandardCharsets.UTF_8);
         Deflater d = new Deflater(Deflater.BEST_COMPRESSION);

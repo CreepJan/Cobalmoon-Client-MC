@@ -30,6 +30,10 @@ abstract class ChatMacroKeyMixin {
             cobalmoon$f3Down = action != 0;
             return;
         }
+        if (action == 0 || (action == 1 && !cobalmoon$f3Down)) {
+            dev.cobalmoon.core.modules.ModuleKeys.keyEvent(InputConstants.getKey(event), action,
+                    event.hasControlDown(), event.hasShiftDown(), event.hasAltDown());
+        }
         if (action != 1 || cobalmoon$f3Down || event.hasControlDown() || event.hasAltDown()) return;
         if (Platform.isScreenOpen()) return;
         ChatMacros.keyDown(InputConstants.getKey(event));

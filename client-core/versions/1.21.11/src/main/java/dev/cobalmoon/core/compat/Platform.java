@@ -130,6 +130,16 @@ public final class Platform {
         });
     }
 
+    /** Waypoints: the light beams, drawn after the entities. */
+    public static void registerWaypoints() {
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.Waypoints.module();
+            if (m == null || !m.isEnabled() || ctx.consumers() == null) return;
+            var cam = ctx.worldState().cameraRenderState.pos;
+            m.drawBeams(ctx.matrices().last(), ctx.consumers().getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads()), cam);
+        });
+    }
+
     /** Landing FX: the landing waves, drawn after the entities (depth-tested, so walls hide them). */
     public static void registerLandingFx() {
         net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
@@ -256,6 +266,11 @@ public final class Platform {
     /** Inventory Tweaks: puts the (free) cursor at (x, y) in window pixels. */
     public static void moveCursor(double x, double y) {
         com.mojang.blaze3d.platform.InputConstants.grabOrReleaseMouse(net.minecraft.client.Minecraft.getInstance().getWindow(), org.lwjgl.glfw.GLFW.GLFW_CURSOR_NORMAL, x, y);
+    }
+
+    /** Whether a keyboard key (by the code key events carry) is held right now. */
+    public static boolean isKeyDown(int code) {
+        return code >= 0 && com.mojang.blaze3d.platform.InputConstants.isKeyDown(net.minecraft.client.Minecraft.getInstance().getWindow(), code);
     }
 
     /** Whether F3 (Minecraft's debug key) is held right now. */

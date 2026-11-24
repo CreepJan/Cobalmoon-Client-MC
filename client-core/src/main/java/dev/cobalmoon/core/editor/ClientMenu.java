@@ -100,6 +100,18 @@ public final class ClientMenu {
     private boolean searchFocused;
     private StringSetting textFocus;
     private Module selected;
+    /** A setting opened from the search: highlighted for a moment, and the panel scrolls to it once. */
+    private Setting<?> focusSetting;
+    private long focusSince;
+    private boolean focusPending;
+    /** The scroll area being drawn, where it starts on screen and how far it is scrolled (for jumping to a row). */
+    private String scrollId;
+    private int scrollAreaY;
+    private float scrollOff;
+    /** The module whose shortcut is being assigned (waiting for a key). */
+    private Module bindingModule;
+    private String searchCacheQuery;
+    private List<SettingSearch.Entry> searchCache = List.of();
     private int elementIndex;
     private float panelT;
 
@@ -434,7 +446,7 @@ public final class ClientMenu {
         String where;
         if (mc.level == null) where = Tr.of("cobalmoon.menu.profile.menu");
         else if (mc.hasSingleplayerServer()) where = Tr.of("cobalmoon.menu.profile.singleplayer");
-        else if (mc.getCurrentServer() != null) where = mc.getCurrentServer().name;
+        else if (mc.getCurrentServer() != null) where = dev.cobalmoon.core.modules.StreamerMode.menuServer(mc.getCurrentServer().name, mc.getCurrentServer());
         else where = Tr.of("cobalmoon.menu.profile.online");
         int ty = y + p;
         text(c, Tr.of("cobalmoon.menu.profile.title").toUpperCase(Locale.ROOT), x + p, ty, fs(10), true, FAINT);
@@ -446,7 +458,7 @@ public final class ClientMenu {
         String line = "Minecraft " + mcVersion() + " · Fabric";
         text(c, Glass.ellipsize(c, line, w - 2 * p, fs(11), false), x + p, ty, fs(11), false, MUTED);
         ty += fs(11) + d(5);
-        String name = mc.getUser() != null ? mc.getUser().getName() : "";
+        String name = dev.cobalmoon.core.modules.StreamerMode.account(mc.getUser() != null ? mc.getUser().getName() : "");
         text(c, Glass.ellipsize(c, name, w - 2 * p, fs(11), false), x + p, ty, fs(11), false, FAINT);
     }
 
@@ -574,7 +586,9 @@ public final class ClientMenu {
         }
         int rows = (shown.size() + cols - 1) / cols;
         yy += rows * (cardH + gap);
-        if (shown.isEmpty()) {
+        List<SettingSearch.Entry> found = q.isEmpty() || !settings.searchSettings.get() ? List.of() : searchSettings(search.toString());
+        if (!found.isEmpty()) yy = settingResults(c, found, ix, yy, iw);
+        if (shown.isEmpty() && found.isEmpty()) {
             String empty = q.isEmpty() ? Tr.of("cobalmoon.menu.empty") : Tr.of("cobalmoon.menu.no_match", search.toString().trim());
             int ew = c.uiWidth(empty, fs(14), false);
             text(c, empty, ix + (iw - Math.min(ew, iw)) / 2, yy + d(30), fs(14), false, MUTED);
@@ -591,6 +605,88 @@ public final class ClientMenu {
         endScroll(c, "grid", yy - start, gy - d(6), gh + d(6), ix + iw + d(4));
         String showing = Tr.of("cobalmoon.menu.showing", shown.size(), pageModules.size());
         text(c, showing, ix, y + h - p - fs(12) + d(2), fs(12), false, FAINT);
+    }
+
+    /** Every setting that can be found, rebuilt only when the query changes. */
+    private List<SettingSearch.Entry> searchSettings(String query) {
+        if (query.equals(searchCacheQuery)) return searchCache;
+        List<SettingSearch.Entry> all = new ArrayList<>();
+        for (Module m : modules.all()) {
+            String mn = Tr.of(m.name());
+            for (Setting<?> s : m.settings()) {
+                if (s.isHidden() || s instanceof InfoSetting) continue;
+                all.add(new SettingSearch.Entry(m, s, Tr.of(s.name()), mn));
+            }
+        }
+        String client = Tr.of("cobalmoon.menu.page.settings");
+        for (Setting<?> s : settings.all()) all.add(new SettingSearch.Entry(null, s, Tr.of(s.name()), client));
+        searchCacheQuery = query;
+        searchCache = SettingSearch.find(all, query, 40);
+        return searchCache;
+    }
+
+    /** The settings that match the search, under the module cards; a click opens the module at that setting. */
+    private int settingResults(GuiCanvas c, List<SettingSearch.Entry> found, int x, int y, int w) {
+        y += d(6);
+        text(c, Tr.of("cobalmoon.search.settings_title", found.size()).toUpperCase(Locale.ROOT), x, y, fs(10), true, FAINT);
+        y += fs(10) + d(10);
+        int gap = d(8);
+        int cols = w >= d(760) ? 2 : 1;
+        int colW = (w - gap * (cols - 1)) / cols, rh = d(14) * 2 + fs(13) + d(4) + fs(11);
+        for (int i = 0; i < found.size(); i++) {
+            SettingSearch.Entry e = found.get(i);
+            int rx0 = x + (i % cols) * (colW + gap), ry0 = y + (i / cols) * (rh + gap);
+            if (clip != null && (ry0 > clip[3] || ry0 + rh < clip[1])) continue;
+            boolean hov = hover(rx0, ry0, colW, rh);
+            float ht = anim("found." + i, hov);
+            RoundRect.fill(c, rx0, ry0, colW, rh, d(10), lerp(CARD, CARD_HOVER, ht));
+            RoundRect.ring(c, rx0, ry0, colW, rh, d(10), lerp(BORDER, BORDER_STRONG, ht));
+            String value = valueText(e.setting());
+            int vw = value.isEmpty() ? 0 : Math.min(colW / 3, c.uiWidth(value, fs(12), true));
+            int sw = e.setting() instanceof ColorSetting ? d(22) : 0;
+            int tx = rx0 + d(14), tw = colW - d(28) - vw - sw - d(10);
+            text(c, Glass.ellipsize(c, e.label(), tw, fs(13), true), tx, ry0 + d(14), fs(13), true, TEXT);
+            String where = e.moduleName() + (e.module() != null ? "  ›  " + Tr.of(e.module().category().translationKey()) : "");
+            text(c, Glass.ellipsize(c, where, tw, fs(11), false), tx, ry0 + d(14) + fs(13) + d(4), fs(11), false, MUTED);
+            int right = rx0 + colW - d(14);
+            if (sw > 0 && !measuring) {
+                int sh = d(16);
+                RoundRect.fill(c, right - sw, ry0 + (rh - sh) / 2, sw, sh, d(4), ((ColorSetting) e.setting()).get());
+                RoundRect.ring(c, right - sw, ry0 + (rh - sh) / 2, sw, sh, d(4), BORDER_STRONG);
+                right -= sw + d(8);
+            }
+            if (!value.isEmpty()) text(c, Glass.ellipsize(c, value, colW / 3, fs(12), true), right - vw, ry0 + (rh - fs(12)) / 2, fs(12), true, SKY);
+            hit(rx0, ry0, colW, rh, () -> openSetting(e));
+        }
+        return y + ((found.size() + cols - 1) / cols) * (rh + gap) + d(6);
+    }
+
+    private static String valueText(Setting<?> s) {
+        if (s instanceof BooleanSetting b) return Tr.of(b.get() ? "cobalmoon.menu.on" : "cobalmoon.menu.off");
+        if (s instanceof NumberSetting n) return formatNumber(n);
+        if (s instanceof EnumSetting<?> e) return enumLabel(e);
+        if (s instanceof StringSetting str) return str.get().isEmpty() ? "" : "\u201C" + str.get() + "\u201D";
+        if (s instanceof ColorSetting col) return String.format(Locale.ROOT, "#%06X", col.get() & 0xFFFFFF);
+        return "";
+    }
+
+    /** Opens the module of a found setting (or the client settings) and brings that setting into view. */
+    public void openSetting(SettingSearch.Entry e) {
+        searchFocused = false;
+        if (e.module() == null) {
+            setPage(Page.SETTINGS);
+        } else {
+            select(e.module());
+        }
+        focusSetting = e.setting();
+        focusSince = System.currentTimeMillis();
+        focusPending = true;
+    }
+
+    /** For tests: the settings the search finds now. */
+    public List<SettingSearch.Entry> foundSettings() {
+        String q = search.toString().trim();
+        return q.isEmpty() ? List.of() : searchSettings(search.toString());
     }
 
     private boolean passesFilter(Module m) {
@@ -1309,6 +1405,7 @@ public final class ClientMenu {
             m.toggle();
             editor.moduleToggled(m);
         }, "mod." + m.id());
+        shortcutRows(c, m);
 
         if (!on) {
             int nh = d(12) * 2 + fs(12) * 2 + d(4);
@@ -1420,6 +1517,9 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.HitRegistration hr) sectioned(c, hr, hr.sections(), "cobalmoon.hitreg.section.lines", "cobalmoon.hitreg.section.graph", "cobalmoon.hitreg.section.measure");
         if (m instanceof dev.cobalmoon.core.modules.CombatInputs ci) sectioned(c, ci, ci.sections(), "cobalmoon.inputs.section.timeline", "cobalmoon.inputs.section.techniques", "cobalmoon.inputs.section.colours");
         if (m instanceof dev.cobalmoon.core.modules.PvpItems pi) sectioned(c, pi, pi.sections(), "cobalmoon.pvpitems.section.items", "cobalmoon.pvpitems.section.hotbar", "cobalmoon.pvpitems.section.counter");
+        if (m instanceof dev.cobalmoon.core.modules.ModuleKeys mk) moduleKeysEditor(c, mk);
+        if (m instanceof dev.cobalmoon.core.modules.StreamerMode sm) streamerEditor(c, sm);
+        if (m instanceof dev.cobalmoon.core.modules.Waypoints wp) waypointsEditor(c, wp);
         if (m instanceof dev.cobalmoon.core.modules.TierTagger tt) {
             infoRow(c, Tr.of("cobalmoon.tiers.source"), WARN);
             String[] titles = {"cobalmoon.tiers.section.network", "cobalmoon.tiers.section.tags", "cobalmoon.tiers.section.colors"};
@@ -1550,6 +1650,9 @@ public final class ClientMenu {
                 || m instanceof dev.cobalmoon.core.modules.HitRegistration
                 || m instanceof dev.cobalmoon.core.modules.CombatInputs
                 || m instanceof dev.cobalmoon.core.modules.PvpItems
+                || m instanceof dev.cobalmoon.core.modules.ModuleKeys
+                || m instanceof dev.cobalmoon.core.modules.StreamerMode
+                || m instanceof dev.cobalmoon.core.modules.Waypoints
                 || m instanceof dev.cobalmoon.core.modules.Cosmetics
                 || m instanceof dev.cobalmoon.core.modules.AudioSubtitles
                 || m instanceof dev.cobalmoon.core.modules.HealthIndicators ? List.of() // their own sections
@@ -1557,12 +1660,13 @@ public final class ClientMenu {
         if (!visible.isEmpty()) {
             section(c, Tr.of("cobalmoon.menu.options"));
             for (Setting<?> s : visible) settingRow(c, s, m);
-        } else if (els.isEmpty() && !(m instanceof ViewModel) && !(m instanceof dev.cobalmoon.core.modules.Saturation)
+        } else if (els.isEmpty() && m.settings().stream().allMatch(Setting::isHidden) && !(m instanceof ViewModel) && !(m instanceof dev.cobalmoon.core.modules.Saturation)
                 && !(m instanceof dev.cobalmoon.core.modules.MotionBlur) && !(m instanceof dev.cobalmoon.core.modules.Performance)
                 && !(m instanceof dev.cobalmoon.core.modules.MouseTweaks) && !(m instanceof dev.cobalmoon.core.modules.VisualRatio)
                 && !(m instanceof dev.cobalmoon.core.modules.GammaUtils)) {
             infoRow(c, Tr.of("cobalmoon.editor.no_settings"), FAINT);
         }
+        shareRows(c, m);
         cy += d(6);
         endScroll(c, "panel", cy - start, ty, fy - ty - d(6), x + w - d(6));
 
@@ -1579,6 +1683,275 @@ public final class ClientMenu {
         Glass.button(c, ix + half + d(10), by, iw - half - d(10), fbh, Glass.ellipsize(c, edit, half - d(12), fs(13), true),
                 true, hover(ix + half + d(10), by, iw - half - d(10), fbh), canEdit, fs(13));
         if (canEdit) hit(ix + half + d(10), by, iw - half - d(10), fbh, () -> editor.editLayout(m));
+    }
+
+    // ---- module shortcuts and module codes ------------------------------------------------------------------
+
+    /** The shortcut of a module: its key (with modifiers), what a press does, whether it shows a notice. */
+    private void shortcutRows(GuiCanvas c, Module m) {
+        var mk = dev.cobalmoon.core.modules.ModuleKeys.module();
+        if (mk == null || m.alwaysOn() || m == mk) return;
+        var bind = mk.bindOf(m.id());
+        boolean binding = bindingModule == m;
+        String label = binding ? Tr.of("cobalmoon.keys.press") : bind == null ? Tr.of("cobalmoon.keys.assign")
+                : dev.cobalmoon.core.modules.ModuleKeys.keyLabel(bind.combo());
+        int h = d(32), cw = d(32), bw = Math.min(d(170), rw / 2 + d(10));
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.keys.shortcut"), rw - bw - cw - d(16), fs(13), false), rx, cy + (h - fs(13)) / 2, fs(13), false, TEXT);
+        int bx = rx + rw - bw - cw - d(6);
+        if (!measuring) {
+            Glass.button(c, bx, cy, bw, h, Glass.ellipsize(c, label, bw - d(12), fs(12), true), binding, hover(bx, cy, bw, h), true, fs(12));
+            if (binding) RoundRect.glow(c, bx, cy, bw, h, d(8), COBALT, 0.6f, Math.max(3, d(5)));
+        }
+        hit(bx, cy, bw, h, () -> {
+            commitNumber();
+            bindingModule = binding ? null : m;
+        });
+        int xx = rx + rw - cw;
+        if (!measuring) Glass.button(c, xx, cy, cw, h, "\u00D7", false, hover(xx, cy, cw, h), bind != null, fs(13));
+        hit(xx, cy, cw, h, () -> {
+            if (bind == null) return;
+            mk.setCombo(m.id(), null);
+            modules.markDirty(mk);
+            soundPositive = false;
+        });
+        cy += h + d(6);
+        if (binding) {
+            infoRow(c, Tr.of("cobalmoon.keys.press_help"), SKY);
+            return;
+        }
+        if (bind == null) return;
+        var modes = dev.cobalmoon.core.modules.ModuleKeys.Mode.values();
+        enumRow(c, Tr.of("cobalmoon.keys.mode"), Tr.of("cobalmoon.keys.mode." + bind.mode().name().toLowerCase(Locale.ROOT)), dir -> {
+            int i = Math.floorMod(bind.mode().ordinal() + dir, modes.length);
+            mk.set(m.id(), bind.combo(), modes[i], bind.silent());
+            modules.markDirty(mk);
+        });
+        toggleRow(c, Tr.of("cobalmoon.keys.silent"), bind.silent(), () -> {
+            mk.set(m.id(), bind.combo(), bind.mode(), !bind.silent());
+            modules.markDirty(mk);
+        }, "keys.silent." + m.id());
+        List<String> clash = new ArrayList<>(dev.cobalmoon.core.modules.ModuleKeys.gameConflicts(bind.combo()));
+        for (String id : dev.cobalmoon.core.modules.ModuleKeys.sharedWith(mk.all(), bind)) {
+            clash.add(modules.get(id).map(o -> Tr.of(o.name())).orElse(id));
+        }
+        if (!clash.isEmpty()) noteBox(c, Tr.of("cobalmoon.keys.conflict", String.join(", ", clash)), WARN);
+        if (!mk.isEnabled()) noteBox(c, Tr.of("cobalmoon.keys.module_off"), WARN);
+    }
+
+    /** "Share this module": copy, paste or save a code with only this module. */
+    private void shareRows(GuiCanvas c, Module m) {
+        section(c, Tr.of("cobalmoon.share.module_title"));
+        if (dev.cobalmoon.core.share.ConfigShare.NOT_SHARED.contains(m.id())) {
+            infoRow(c, Tr.of("cobalmoon.share.module_personal"), FAINT);
+            return;
+        }
+        if (!m.hudElements().isEmpty()) settingRow(c, settings.sharePosition, null);
+        if (!m.alwaysOn()) settingRow(c, settings.shareEnabled, null);
+        buttonPair(c, Tr.of("cobalmoon.share.module_copy"), true, () -> editor.copyModuleCode(m),
+                Tr.of("cobalmoon.share.module_paste"), false, () -> {
+                    Module target = editor.pasteModuleCode(m);
+                    if (target != null && target != m) select(target);
+                });
+        buttonRow(c, Tr.of("cobalmoon.share.module_save"), false, () -> editor.saveModuleFile(m));
+        String status = editor.moduleShareStatus(m);
+        if (!status.isEmpty()) infoRow(c, status, SKY);
+        else infoRow(c, Tr.of("cobalmoon.share.module_help"), FAINT);
+    }
+
+    /** Module Shortcuts: every shortcut you set (a click opens that module), then the notice's look. */
+    private void moduleKeysEditor(GuiCanvas c, dev.cobalmoon.core.modules.ModuleKeys mk) {
+        infoRow(c, Tr.of("cobalmoon.keys.help"), MUTED);
+        var all = mk.all();
+        section(c, Tr.of("cobalmoon.keys.section.list", all.size()));
+        if (all.isEmpty()) infoRow(c, Tr.of("cobalmoon.keys.empty"), FAINT);
+        for (var b : all) {
+            Module target = modules.get(b.module()).orElse(null);
+            String name = target == null ? b.module() : Tr.of(target.name());
+            String key = dev.cobalmoon.core.modules.ModuleKeys.keyLabel(b.combo());
+            String mode = Tr.of("cobalmoon.keys.mode." + b.mode().name().toLowerCase(Locale.ROOT));
+            int h = d(44);
+            boolean hov = hover(rx - d(6), cy, rw + d(12), h);
+            if (!measuring) {
+                if (hov) RoundRect.fill(c, rx - d(6), cy, rw + d(12), h, d(8), 0x14FFFFFF);
+                int kw = Math.min(rw / 2, c.uiWidth(key, fs(11), true) + d(16)), kh = d(24);
+                RoundRect.fill(c, rx + rw - kw, cy + (h - kh) / 2, kw, kh, d(6), 0x80223563);
+                RoundRect.ring(c, rx + rw - kw, cy + (h - kh) / 2, kw, kh, d(6), BORDER_STRONG);
+                c.uiText(Glass.ellipsize(c, key, kw - d(12), fs(11), true), rx + rw - kw + d(8), cy + (h - fs(11)) / 2, fs(11), true, TEXT);
+                int tw = rw - kw - d(12);
+                c.uiText(Glass.ellipsize(c, name, tw, fs(13), true), rx, cy + d(6), fs(13), true, target != null && target.isEnabled() ? TEXT : MUTED);
+                c.uiText(Glass.ellipsize(c, mode + (b.silent() ? "  ·  " + Tr.of("cobalmoon.keys.silent_short") : ""), tw, fs(11), false),
+                        rx, cy + d(8) + fs(13), fs(11), false, FAINT);
+            }
+            if (target != null) hit(rx - d(6), cy, rw + d(12), h, () -> select(target));
+            cy += h;
+        }
+        if (!all.isEmpty()) buttonRow(c, Tr.of(keysClearArmed ? "cobalmoon.keys.clear_confirm" : "cobalmoon.keys.clear"), false, () -> {
+            if (!keysClearArmed) {
+                keysClearArmed = true;
+                return;
+            }
+            keysClearArmed = false;
+            mk.clearAll();
+            modules.markDirty(mk);
+        });
+        sectioned(c, mk, mk.sections(), "cobalmoon.keys.section.notice", "cobalmoon.keys.section.content", "cobalmoon.keys.section.sound");
+    }
+
+    private boolean keysClearArmed;
+
+    /** Streamer Mode: whether it is hiding now, then what it hides. */
+    private void streamerEditor(GuiCanvas c, dev.cobalmoon.core.modules.StreamerMode sm) {
+        boolean active = dev.cobalmoon.core.modules.StreamerMode.active();
+        noteBox(c, sm.status(), active ? OK : sm.isEnabled() ? WARN : MUTED);
+        infoRow(c, Tr.of("cobalmoon.streamer.local"), MUTED);
+        sectioned(c, sm, sm.sections(), "cobalmoon.streamer.section.when", "cobalmoon.streamer.section.coords",
+                "cobalmoon.streamer.section.server", "cobalmoon.streamer.section.names");
+        infoRow(c, Tr.of("cobalmoon.streamer.help"), FAINT);
+    }
+
+    // ---- waypoints -------------------------------------------------------------------------------------------
+
+    private String wpSelected;
+    private boolean wpDeleteArmed;
+    private StringSetting wpName, wpNote, wpX, wpY, wpZ;
+    private String wpEditing;
+
+    /** Text fields for the selected point (made again when another point is selected). */
+    private void wpFields(dev.cobalmoon.core.modules.Waypoints wp, dev.cobalmoon.core.waypoints.Waypoint p) {
+        if (p.id().equals(wpEditing)) return;
+        wpEditing = p.id();
+        wpName = new StringSetting("wp_name", "cobalmoon.waypoints.name", p.name(), dev.cobalmoon.core.waypoints.Waypoint.MAX_NAME);
+        wpNote = new StringSetting("wp_note", "cobalmoon.waypoints.note", p.note(), dev.cobalmoon.core.waypoints.Waypoint.MAX_NOTE);
+        wpX = new StringSetting("wp_x", "X", String.valueOf(p.x()), 9);
+        wpY = new StringSetting("wp_y", "Y", String.valueOf(p.y()), 9);
+        wpZ = new StringSetting("wp_z", "Z", String.valueOf(p.z()), 9);
+        String id = p.id();
+        wpName.onChange(v -> wpEdit(wp, id, x -> x.withName(v)));
+        wpNote.onChange(v -> wpEdit(wp, id, x -> x.withNote(v)));
+        wpX.onChange(v -> wpCoord(wp, id, v, 0));
+        wpY.onChange(v -> wpCoord(wp, id, v, 1));
+        wpZ.onChange(v -> wpCoord(wp, id, v, 2));
+    }
+
+    private void wpEdit(dev.cobalmoon.core.modules.Waypoints wp, String id, java.util.function.UnaryOperator<dev.cobalmoon.core.waypoints.Waypoint> f) {
+        for (var p : wp.here()) if (p.id().equals(id)) wp.update(f.apply(p));
+    }
+
+    private void wpCoord(dev.cobalmoon.core.modules.Waypoints wp, String id, String text, int axis) {
+        int v;
+        try {
+            v = Integer.parseInt(text.trim());
+        } catch (NumberFormatException e) {
+            return; // half typed ("-"): keep the last good value
+        }
+        wpEdit(wp, id, p -> p.withPos(axis == 0 ? v : p.x(), axis == 1 ? v : p.y(), axis == 2 ? v : p.z(), p.dim()));
+    }
+
+    private void waypointsEditor(GuiCanvas c, dev.cobalmoon.core.modules.Waypoints wp) {
+        infoRow(c, Tr.of("cobalmoon.waypoints.local"), MUTED);
+        Minecraft mc = Minecraft.getInstance();
+        boolean inWorld = mc.level != null && mc.player != null;
+        section(c, Tr.of("cobalmoon.waypoints.section.points"));
+        if (!inWorld) {
+            infoRow(c, Tr.of("cobalmoon.waypoints.no_world", wp.store().total(), wp.store().worldCount()), FAINT);
+        } else {
+            var list = new ArrayList<>(wp.here());
+            String dim = dev.cobalmoon.core.modules.Waypoints.dimension();
+            var pl = mc.player;
+            list.sort(java.util.Comparator.comparingDouble(p -> {
+                double[] at = p.seenFrom(dim, true);
+                return at == null ? Double.MAX_VALUE : pl.position().distanceTo(new net.minecraft.world.phys.Vec3(at[0], at[1], at[2]));
+            }));
+            buttonPair(c, Tr.of("cobalmoon.waypoints.add_here"), true, () -> {
+                var added = wp.addHere();
+                if (added != null) wpSelected = added.id();
+            }, Tr.of(list.stream().anyMatch(dev.cobalmoon.core.waypoints.Waypoint::visible) ? "cobalmoon.waypoints.hide_all" : "cobalmoon.waypoints.show_all"), false,
+                    () -> wp.setAllVisible(list.stream().noneMatch(dev.cobalmoon.core.waypoints.Waypoint::visible)));
+            if (list.isEmpty()) infoRow(c, Tr.of("cobalmoon.waypoints.empty"), FAINT);
+            boolean hideCoords = dev.cobalmoon.core.modules.StreamerMode.hidesWaypointCoords();
+            dev.cobalmoon.core.waypoints.Waypoint sel = null;
+            for (var p : list) {
+                if (p.id().equals(wpSelected)) sel = p;
+                double[] at = p.seenFrom(dim, true);
+                String dist = at == null ? Tr.of("cobalmoon.waypoints.other_dim")
+                        : dev.cobalmoon.core.modules.Waypoints.distanceText(pl.position().distanceTo(new net.minecraft.world.phys.Vec3(at[0], at[1], at[2])));
+                int h = d(44);
+                boolean isSel = p.id().equals(wpSelected), hov = hover(rx - d(6), cy, rw + d(12), h);
+                int ex = rx + rw - d(30);
+                if (!measuring) {
+                    if (isSel) RoundRect.fill(c, rx - d(6), cy, rw + d(12), h, d(8), 0x333D6BFF);
+                    else if (hov) RoundRect.fill(c, rx - d(6), cy, rw + d(12), h, d(8), 0x14FFFFFF);
+                    if (isSel) RoundRect.ring(c, rx - d(6), cy, rw + d(12), h, d(8), withAlpha(COBALT_SOFT, 0x99));
+                    float is = d(9);
+                    dev.cobalmoon.core.waypoints.Shapes.fill(c, dev.cobalmoon.core.waypoints.Shapes.icon(p.icon()), rx + is, cy + h / 2f, is,
+                            0, p.visible() ? p.color() : withAlpha(p.color(), 0x55));
+                    int tx = rx + Math.round(is * 2) + d(10), dw = c.uiWidth(dist, fs(11), true);
+                    int tw = ex - d(10) - tx - dw - d(8);
+                    c.uiText(Glass.ellipsize(c, p.name(), tw, fs(13), true), tx, cy + d(6), fs(13), true, p.visible() ? TEXT : MUTED);
+                    String sub = hideCoords ? dev.cobalmoon.core.modules.StreamerMode.maskText() : p.x() + " " + p.y() + " " + p.z();
+                    if (!p.note().isBlank()) sub += "  ·  " + p.note();
+                    c.uiText(Glass.ellipsize(c, sub, tw + dw, fs(11), false), tx, cy + d(8) + fs(13), fs(11), false, FAINT);
+                    c.uiText(dist, ex - d(10) - dw, cy + d(6), fs(11), true, SKY);
+                    // eye: shown or hidden
+                    int es = d(24), ey = cy + (h - es) / 2;
+                    boolean eh = hover(ex, ey, es, es);
+                    RoundRect.fill(c, ex, ey, es, es, es / 2, eh ? 0x33A9C1FF : 0x1AA9C1FF);
+                    Glass.dot(c, ex + es / 2, ey + es / 2, Math.max(2, d(4)), p.visible() ? SKY : FAINT);
+                }
+                hit(rx - d(6), cy, rw + d(12), h, () -> {
+                    wpSelected = isSel ? null : p.id();
+                    wpDeleteArmed = false;
+                });
+                hit(ex, cy + (h - d(24)) / 2, d(24), d(24), () -> wp.update(p.withVisible(!p.visible())));
+                cy += h;
+            }
+            if (sel != null) waypointDetails(c, wp, sel, hideCoords);
+            if (list.stream().anyMatch(p -> p.kind() == dev.cobalmoon.core.waypoints.Waypoint.Kind.DEATH)) {
+                buttonRow(c, Tr.of("cobalmoon.waypoints.clear_deaths"), false, wp::removeDeaths);
+            }
+        }
+        section(c, Tr.of("cobalmoon.waypoints.section.keys"));
+        gammaKeyRow(c, Tr.of("key.cobalmoon.waypoint_add"), wp.addKey());
+        gammaKeyRow(c, Tr.of("key.cobalmoon.waypoints_toggle"), wp.toggleKey());
+        sectioned(c, wp, wp.sections(), "cobalmoon.waypoints.section.markers", "cobalmoon.waypoints.section.edge",
+                "cobalmoon.waypoints.section.beam", "cobalmoon.waypoints.section.worlds", "cobalmoon.waypoints.section.list");
+        infoRow(c, Tr.of("cobalmoon.waypoints.help"), FAINT);
+    }
+
+    private void waypointDetails(GuiCanvas c, dev.cobalmoon.core.modules.Waypoints wp, dev.cobalmoon.core.waypoints.Waypoint p, boolean hideCoords) {
+        wpFields(wp, p);
+        section(c, Tr.of("cobalmoon.waypoints.section.edit", p.name()));
+        textRow(c, Tr.of("cobalmoon.waypoints.name"), wpName, () -> {});
+        textRow(c, Tr.of("cobalmoon.waypoints.note"), wpNote, () -> {});
+        colorRow(c, Tr.of("cobalmoon.waypoints.color"), p::color, v -> wpEdit(wp, p.id(), x -> x.withColor(v)));
+        var icons = dev.cobalmoon.core.waypoints.Waypoint.Icon.values();
+        enumRow(c, Tr.of("cobalmoon.waypoints.icon"), Tr.of("cobalmoon.waypoints.icon." + p.icon().name().toLowerCase(Locale.ROOT)),
+                dir -> wpEdit(wp, p.id(), x -> x.withIcon(icons[Math.floorMod(x.icon().ordinal() + dir, icons.length)])));
+        if (!hideCoords) {
+            textRow(c, "X", wpX, () -> {});
+            textRow(c, "Y", wpY, () -> {});
+            textRow(c, "Z", wpZ, () -> {});
+            infoRow(c, Tr.of("cobalmoon.waypoints.dimension", Tr.of("cobalmoon.waypoints.dim." + (p.dim().matches("overworld|nether|end") ? p.dim() : "other"))), FAINT);
+        }
+        buttonPair(c, Tr.of("cobalmoon.waypoints.move_here"), false, () -> {
+            var pl = Minecraft.getInstance().player;
+            if (pl == null) return;
+            wp.update(p.withPos(pl.getBlockX(), pl.getBlockY(), pl.getBlockZ(), dev.cobalmoon.core.modules.Waypoints.dimension()));
+            wpEditing = null; // refresh the fields
+        }, Tr.of("cobalmoon.waypoints.copy"), false, () -> {
+            String text = hideCoords ? p.name() : p.name() + ": " + p.x() + " " + p.y() + " " + p.z();
+            Minecraft.getInstance().keyboardHandler.setClipboard(text);
+        });
+        buttonRow(c, Tr.of(wpDeleteArmed ? "cobalmoon.waypoints.delete_confirm" : "cobalmoon.waypoints.delete"), false, () -> {
+            if (!wpDeleteArmed) {
+                wpDeleteArmed = true;
+                return;
+            }
+            wpDeleteArmed = false;
+            wp.remove(p.id());
+            wpSelected = null;
+            wpEditing = null;
+        });
     }
 
     // ---- Block Overlay editor --------------------------------------------------------------------
@@ -4940,6 +5313,27 @@ public final class ClientMenu {
     }
 
     private void settingRow(GuiCanvas c, Setting<?> s, Module owner) {
+        int y0 = cy;
+        settingRowBody(c, s, owner);
+        if (s != focusSetting || measuring) return;
+        long age = System.currentTimeMillis() - focusSince;
+        if (focusPending && scrollId != null) {
+            float target = y0 - scrollAreaY + scrollOff - d(48);
+            scrollTarget.put(scrollId, Math.max(0f, target));
+            focusPending = false;
+        }
+        if (age > 2600) {
+            focusSetting = null;
+            return;
+        }
+        float a = age < 2000 ? 1f : 1f - (age - 2000) / 600f;
+        float pulse = 0.55f + 0.45f * (float) Math.abs(Math.sin(age / 260.0));
+        int h = cy - y0;
+        RoundRect.glow(c, rx - d(8), y0, rw + d(16), h, d(9), COBALT, 0.6f * a * pulse, Math.max(3, d(6)));
+        RoundRect.ring(c, rx - d(8), y0, rw + d(16), h, d(9), withAlpha(SKY, Math.round(255 * a)));
+    }
+
+    private void settingRowBody(GuiCanvas c, Setting<?> s, Module owner) {
         Runnable changed = owner != null ? () -> modules.markDirty(owner) : () -> {};
         String label = Tr.of(s.name());
         if (s instanceof ActionSetting a) {
@@ -5117,6 +5511,9 @@ public final class ClientMenu {
     private float beginScroll(GuiCanvas c, String id, int x, int y, int w, int h) {
         areas.add(new Area(id, x, y, w, h));
         scrollTarget.putIfAbsent(id, 0f);
+        scrollId = id;
+        scrollAreaY = y;
+        scrollOff = scroll.getOrDefault(id, 0f);
         if (!measuring) c.clip(x, y, x + w, y + h);
         clip = new int[]{x, y, x + w, y + h};
         return scroll.getOrDefault(id, 0f);
@@ -5143,6 +5540,7 @@ public final class ClientMenu {
     public boolean mouseClicked(double mxGui, double myGui, int button) {
         double px = mxGui * gs, py = myGui * gs;
         commitNumber(); // clicking elsewhere confirms a number being typed
+        bindingModule = null;
         boolean wasSearch = searchFocused;
         StringSetting wasText = textFocus;
         searchFocused = false;
@@ -5216,10 +5614,32 @@ public final class ClientMenu {
     }
 
     /** True while a text input (search or a text setting) has the keyboard, or a key is being assigned. */
-    public boolean typing() { return searchFocused || textFocus != null || numKey != null || bindingMacro != null; }
+    public boolean typing() { return searchFocused || textFocus != null || numKey != null || bindingMacro != null || bindingModule != null; }
 
     public boolean keyPressed(int key) {
         swallowChar = false;
+        if (bindingModule != null) {
+            swallowChar = true;
+            if (modifierKey(key)) return true; // wait for the key that goes with it
+            Module m = bindingModule;
+            bindingModule = null;
+            var mk = dev.cobalmoon.core.modules.ModuleKeys.module();
+            if (mk == null || key == KEY_ESCAPE) return true;
+            if (key == KEY_BACKSPACE || key == com.mojang.blaze3d.platform.InputConstants.KEY_DELETE) {
+                mk.setCombo(m.id(), null);
+                return true;
+            }
+            boolean ctrl = dev.cobalmoon.core.compat.Platform.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_LCONTROL)
+                    || dev.cobalmoon.core.compat.Platform.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_RCONTROL);
+            boolean shift = dev.cobalmoon.core.compat.Platform.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT)
+                    || dev.cobalmoon.core.compat.Platform.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT);
+            boolean alt = dev.cobalmoon.core.compat.Platform.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_LALT)
+                    || dev.cobalmoon.core.compat.Platform.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_RALT);
+            String name = dev.cobalmoon.core.compat.Platform.keyboardKey(key).getName();
+            mk.setCombo(m.id(), new dev.cobalmoon.core.keys.KeyCombo(ctrl, shift, alt, name));
+            modules.markDirty(mk);
+            return true;
+        }
         if (bindingMacro != null) {
             String id = bindingMacro;
             bindingMacro = null;
@@ -5300,6 +5720,15 @@ public final class ClientMenu {
         }
         return false;
     }
+
+    private static boolean modifierKey(int key) {
+        return key == com.mojang.blaze3d.platform.InputConstants.KEY_LCONTROL || key == com.mojang.blaze3d.platform.InputConstants.KEY_RCONTROL
+                || key == com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT || key == com.mojang.blaze3d.platform.InputConstants.KEY_RSHIFT
+                || key == com.mojang.blaze3d.platform.InputConstants.KEY_LALT || key == com.mojang.blaze3d.platform.InputConstants.KEY_RALT;
+    }
+
+    /** For tests: start assigning a module's shortcut, as the panel's key button does. */
+    public void startBinding(Module m) { bindingModule = m; }
 
     public boolean charTyped(String s) {
         if (swallowChar) {

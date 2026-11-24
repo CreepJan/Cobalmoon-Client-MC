@@ -27,6 +27,9 @@ public final class CoordinatesModule extends Module {
         super("coordinates", "cobalmoon.module.coordinates", "cobalmoon.module.coordinates.desc", Category.HUD);
         hud(new TextHudElement("coordinates", "cobalmoon.module.coordinates", Anchor.TOP_LEFT, 4, 40) {
             @Override
+            protected boolean shouldRender() { return !StreamerMode.hideCoordsElement(); }
+
+            @Override
             protected List<String> lines(boolean preview) {
                 Player p = Minecraft.getInstance().player;
                 double x = p != null ? p.getX() : 128.5, y = p != null ? p.getY() : 64, z = p != null ? p.getZ() : -256.5;
@@ -45,6 +48,7 @@ public final class CoordinatesModule extends Module {
     List<String> lines(double x, double y, double z, float yaw) {
         String fmt = "%." + decimals.intValue() + "f";
         String fx = String.format(Locale.ROOT, fmt, x), fy = String.format(Locale.ROOT, fmt, y), fz = String.format(Locale.ROOT, fmt, z);
+        if (StreamerMode.coordsHidden()) fx = fy = fz = StreamerMode.maskText();
         List<String> out = new ArrayList<>();
         if (oneLine.get()) {
             out.add("XYZ" + TextHudElement.LABEL_SEPARATOR + fx + " " + fy + " " + fz);

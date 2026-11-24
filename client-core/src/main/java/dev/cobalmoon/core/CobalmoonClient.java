@@ -175,6 +175,10 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.Cosmetics());
         modules.register(new dev.cobalmoon.core.modules.ChatPlus());
         modules.register(new dev.cobalmoon.core.modules.NickHider());
+        modules.register(new dev.cobalmoon.core.modules.StreamerMode());
+        modules.register(new dev.cobalmoon.core.modules.ModuleKeys());
+        dev.cobalmoon.core.modules.Waypoints waypoints = modules.register(new dev.cobalmoon.core.modules.Waypoints(store.root()));
+        Platform.registerWaypoints();
         modules.register(new dev.cobalmoon.core.modules.TierTagger());
         modules.register(new dev.cobalmoon.core.modules.Skins3D(store.root().resolve("models3d")));
         modules.register(new dev.cobalmoon.core.modules.NameTags());
@@ -231,12 +235,16 @@ public final class CobalmoonClient implements ClientModInitializer {
             slotKeys.add(Platform.registerKey(GameplayModules.HotbarBinds.keyName(k), com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
         }
         hotbar.bindKeys(slotKeys);
+        waypoints.bindKeys(Platform.registerKey("key.cobalmoon.waypoint_add", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()), // unbound: B is taken in 26.x
+                Platform.registerKey("key.cobalmoon.waypoints_toggle", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue()));
 
         TitleBranding.register(api);
         Platform.registerHud(c -> {
             if (Platform.isEditorOpen()) return;
             var dmg = dev.cobalmoon.core.modules.DamageNumbers.module();
             if (dmg != null) dmg.drawHud(c); // under the HUD elements, so it never covers them
+            var wps = dev.cobalmoon.core.modules.Waypoints.module();
+            if (wps != null) wps.drawHud(c);
             var hi = dev.cobalmoon.core.modules.HealthIndicators.module();
             if (hi != null) hi.drawHud(c);
             var it = dev.cobalmoon.core.modules.InventoryTweaks.module();

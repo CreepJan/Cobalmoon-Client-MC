@@ -48,6 +48,7 @@ abstract class F3DisplayMixin {
     @WrapOperation(method = "extractLines", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Ljava/lang/String;IIIZ)V"))
     private void cobalmoon$line(GuiGraphicsExtractor g, Font font, String line, int x, int y, int color, boolean shadow, Operation<Void> original) {
+        line = dev.cobalmoon.core.modules.StreamerMode.f3Line(line);
         boolean sh = F3Display.shadow(shadow);
         int cut = F3Display.twoColors() ? F3Display.split(line) : -1;
         if (cut < 0) {

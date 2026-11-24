@@ -2987,6 +2987,122 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(3);
         }
 
+        // --- Quality of life: waypoints, streamer mode, module shortcuts with their notice, the global settings search.
+        {
+            server.runCommand("fill 228 -60 228 234 -58 250 minecraft:air");
+            server.runCommand("tp @p 231.5 -60 230.5 0 0");
+            ctx.waitTicks(10);
+            var wps = (dev.cobalmoon.core.modules.Waypoints) module("waypoints");
+            ctx.runOnClient(mc -> {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                for (var p : wps.here()) wps.remove(p.id());
+                String w = dev.cobalmoon.core.modules.Waypoints.worldKey();
+                wps.store().add(w, new dev.cobalmoon.core.waypoints.Waypoint(null, "Base", "Cofre con perlas", 231, -60, 246, "overworld",
+                        0xFF4ADE9B, dev.cobalmoon.core.waypoints.Waypoint.Icon.HOUSE, true, dev.cobalmoon.core.waypoints.Waypoint.Kind.NORMAL, 1));
+                wps.store().add(w, new dev.cobalmoon.core.waypoints.Waypoint(null, "Mina", "", 260, -58, 236, "overworld",
+                        0xFFFFB84D, dev.cobalmoon.core.waypoints.Waypoint.Icon.STAR, true, dev.cobalmoon.core.waypoints.Waypoint.Kind.NORMAL, 2));
+                wps.store().add(w, new dev.cobalmoon.core.waypoints.Waypoint(null, "Detrás", "", 231, -60, 190, "overworld",
+                        0xFFFF7AD9, dev.cobalmoon.core.waypoints.Waypoint.Icon.DIAMOND, true, dev.cobalmoon.core.waypoints.Waypoint.Kind.NORMAL, 3));
+            });
+            check(ctx.computeOnClient(mc -> wps.here().size()) == 3, "waypoints saved for this world");
+            ctx.runOnClient(mc -> {
+                wps.addKey().setKey(Platform.keyboardKey(com.mojang.blaze3d.platform.InputConstants.KEY_K));
+                net.minecraft.client.KeyMapping.resetMapping();
+            });
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_K);
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> wps.here().size()) == 4, "the add key marks where you stand");
+            ctx.runOnClient(mc -> { for (var p : wps.here()) if (p.y() == -60 && p.x() == 231 && p.z() == 230) wps.remove(p.id()); });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-waypoints-world");
+            check(ctx.computeOnClient(mc -> "Base".equals(wps.here().stream().filter(p -> p.id().equals(wps.focused())).map(p -> p.name()).findFirst().orElse(null))),
+                    "the point straight ahead is the focused one");
+
+            // streamer mode: coordinates masked, own name replaced
+            ctx.runOnClient(mc -> {
+                module("coordinates").setEnabled(true);
+                module("streamer_mode").setEnabled(true);
+                module("streamer_mode").setting("indicator").fromJson("BADGE");
+            });
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.StreamerMode.coordsHidden()), "streamer mode hides coordinates");
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.NickHider.chat(net.minecraft.network.chat.Component.literal("<"
+                    + mc.player.getGameProfile().name() + "> hola")).getString().startsWith("<Player>")), "own name shown as the alias");
+            ctx.takeScreenshot("cobalmoon-streamer-mode");
+
+            // a shortcut: J switches FPS, with its notice
+            var mk = dev.cobalmoon.core.modules.ModuleKeys.module();
+            ctx.runOnClient(mc -> {
+                mk.setEnabled(true);
+                mk.set("fps", dev.cobalmoon.core.keys.KeyCombo.parse(dev.cobalmoon.core.compat.Platform.keyboardKey(com.mojang.blaze3d.platform.InputConstants.KEY_J).getName()),
+                        dev.cobalmoon.core.modules.ModuleKeys.Mode.TOGGLE, false);
+                mk.setting("layout").fromJson("DETAILED");
+            });
+            boolean fpsBefore = ctx.computeOnClient(mc -> module("fps").isEnabled());
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_J);
+            ctx.waitTicks(4);
+            check(ctx.computeOnClient(mc -> module("fps").isEnabled()) != fpsBefore, "the shortcut switched the module");
+            ctx.takeScreenshot("cobalmoon-module-shortcut-notice");
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_J);
+            ctx.waitTicks(2);
+            check(ctx.computeOnClient(mc -> module("fps").isEnabled()) == fpsBefore, "and back again");
+
+            // the global search finds single settings and opens the module at one
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES));
+            ctx.waitTicks(3);
+            ctx.getInput().typeChars("sombra");
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> !Platform.currentEditor().menu().foundSettings().isEmpty()), "settings found by name");
+            ctx.takeScreenshot("cobalmoon-menu-search-settings");
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.openSetting(menu.foundSettings().stream().filter(e -> e.module() != null && e.module().id().equals("coordinates")).findFirst()
+                        .orElse(menu.foundSettings().get(0)));
+            });
+            ctx.waitTicks(25);
+            ctx.takeScreenshot("cobalmoon-menu-search-opened");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().select(module("streamer_mode")));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-streamer");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.85, mc.getWindow().getGuiScaledHeight() * 0.6, -5));
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-menu-streamer-options");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().select(module("waypoints")));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-waypoints");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.85, mc.getWindow().getGuiScaledHeight() * 0.6, -5));
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-menu-waypoints-list");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.85, mc.getWindow().getGuiScaledHeight() * 0.6, -5));
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-menu-waypoints-more");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().select(module("module_keys")));
+            ctx.waitTicks(10);
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.85, mc.getWindow().getGuiScaledHeight() * 0.6, -4));
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-menu-module-keys");
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.select(module("trails"));
+                menu.startBinding(module("trails"));
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-shortcut-binding");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                for (String id : new String[]{"streamer_mode", "module_keys", "waypoints", "coordinates"}) {
+                    for (var st : module(id).settings()) st.reset();
+                }
+                module("streamer_mode").setEnabled(false);
+                for (var p : wps.here()) wps.remove(p.id());
+                wps.addKey().setKey(com.mojang.blaze3d.platform.InputConstants.UNKNOWN);
+                net.minecraft.client.KeyMapping.resetMapping();
+            });
+            ctx.waitTicks(3);
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
         int savedAccent = ctx.computeOnClient(mc -> {

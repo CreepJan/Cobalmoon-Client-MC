@@ -109,7 +109,7 @@ public final class Waila extends Module {
         List<String> lines = new ArrayList<>();
         var key = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (mod.get()) lines.add(modName(key.getNamespace()));
-        if (coords.get()) lines.add(Tr.of("cobalmoon.waila.at", pos.getX(), pos.getY(), pos.getZ()));
+        if (coords.get() && !StreamerMode.hidesWailaCoords()) lines.add(Tr.of("cobalmoon.waila.at", pos.getX(), pos.getY(), pos.getZ()));
         if (tool.get()) {
             String kind = toolKind(state);
             if (state.requiresCorrectToolForDrops()) {
@@ -137,7 +137,7 @@ public final class Waila extends Module {
         if (skipTargetHud.get() && e instanceof LivingEntity && TargetHud.showing()) return null; // the card already shows it
         List<String> lines = new ArrayList<>();
         if (mod.get()) lines.add(modName(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getNamespace()));
-        if (coords.get()) lines.add(Tr.of("cobalmoon.waila.at", e.getBlockX(), e.getBlockY(), e.getBlockZ()));
+        if (coords.get() && !StreamerMode.hidesWailaCoords()) lines.add(Tr.of("cobalmoon.waila.at", e.getBlockX(), e.getBlockY(), e.getBlockZ()));
         if (health.get() && e instanceof LivingEntity le) {
             HealthWatch.see(le);
             lines.add(HealthWatch.reliable(le) ? Tr.of("cobalmoon.waila.health_value", HealthIndicators.numberText(le.getHealth(), 0)

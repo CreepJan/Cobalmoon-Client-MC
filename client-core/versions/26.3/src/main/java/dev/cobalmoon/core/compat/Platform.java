@@ -294,6 +294,11 @@ public final class Platform {
         com.mojang.blaze3d.platform.InputConstants.releaseMouse(net.minecraft.client.Minecraft.getInstance().getWindow(), x, y);
     }
 
+    /** Whether a keyboard key (by the code key events carry) is held right now. */
+    public static boolean isKeyDown(int code) {
+        return code >= 0 && com.mojang.blaze3d.platform.InputConstants.isKeyDown(code);
+    }
+
     /** Whether F3 (Minecraft's debug key) is held right now. */
     public static boolean isF3Down() {
         return com.mojang.blaze3d.platform.InputConstants.isKeyDown(com.mojang.blaze3d.platform.InputConstants.KEY_F3);
@@ -334,7 +339,19 @@ public final class Platform {
             var cs = ctx.levelState().cameraRenderState;
             if (cs.viewRotationMatrix != null && cs.projectionMatrix != null) {
                 dev.cobalmoon.core.modules.HealthIndicators.captureCamera(cs.pos, cs.viewRotationMatrix, cs.projectionMatrix);
+                dev.cobalmoon.core.render.WorldCamera.capture(cs.pos, cs.viewRotationMatrix, cs.projectionMatrix);
             }
+        });
+    }
+
+    /** Waypoints: the light beams, with the level's other geometry. */
+    public static void registerWaypoints() {
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.Waypoints.module();
+            if (m == null || !m.isEnabled()) return;
+            var cam = ctx.levelState().cameraRenderState.pos;
+            ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads(),
+                    (p, vc) -> m.drawBeams(p, vc, cam));
         });
     }
 

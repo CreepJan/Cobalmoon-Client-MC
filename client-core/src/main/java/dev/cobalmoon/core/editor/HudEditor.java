@@ -215,6 +215,16 @@ public final class HudEditor {
     }
 
     public void importCode(String code) {
+        if (ConfigShare.kindOf(code) == ConfigShare.Kind.MODULE) {
+            Module m = importModuleCode(code);
+            shareStatus = moduleShareStatus;
+            if (m != null) CobalmoonClient.flushConfig();
+            return;
+        }
+        if (ConfigShare.kindOf(code) == ConfigShare.Kind.THEME) {
+            pasteTheme();
+            return;
+        }
         try {
             var result = ConfigShare.apply(modules, ConfigShare.decode(code), ConfigShare.NOT_SHARED);
             shareStatus = Tr.of("cobalmoon.share.imported", result.applied())
@@ -222,6 +232,74 @@ public final class HudEditor {
             CobalmoonClient.flushConfig();
         } catch (IllegalArgumentException e) {
             shareStatus = Tr.of("cobalmoon.share.invalid", e.getMessage());
+        }
+    }
+
+    // ---- one module ----------------------------------------------------------------------------------------
+
+    private String moduleShareStatus = "";
+    private Module moduleShareFor;
+
+    /** The last message of a module's share buttons, for that module's panel only. */
+    public String moduleShareStatus(Module m) { return m == moduleShareFor ? moduleShareStatus : ""; }
+
+    private void moduleSay(Module m, String text) {
+        moduleShareFor = m;
+        moduleShareStatus = text;
+    }
+
+    public void copyModuleCode(Module m) {
+        try {
+            String code = ConfigShare.encodeModule(m, settings.sharePosition.get(), settings.shareEnabled.get());
+            net.minecraft.client.Minecraft.getInstance().keyboardHandler.setClipboard(code);
+            moduleSay(m, Tr.of("cobalmoon.share.module_copied", Tr.of(m.name()), code.length()));
+        } catch (IllegalArgumentException e) {
+            moduleSay(m, Tr.of("cobalmoon.share.invalid", e.getMessage()));
+        }
+    }
+
+    /** Applies the module code on the clipboard; returns the module it was for (it may be another one), or null. */
+    public Module pasteModuleCode(Module from) {
+        Module m = importModuleCode(net.minecraft.client.Minecraft.getInstance().keyboardHandler.getClipboard());
+        if (m == null) {
+            moduleShareFor = from;
+        } else {
+            CobalmoonClient.flushConfig();
+        }
+        return m;
+    }
+
+    private Module importModuleCode(String code) {
+        ConfigShare.Kind kind = ConfigShare.kindOf(code);
+        if (kind == ConfigShare.Kind.CONFIG) {
+            moduleSay(null, Tr.of("cobalmoon.share.module_is_config"));
+            return null;
+        }
+        try {
+            ConfigShare.ModuleCode mc = ConfigShare.decodeModule(code);
+            Module m = modules.get(mc.module()).orElse(null);
+            if (m == null) {
+                moduleSay(null, Tr.of("cobalmoon.share.unknown", mc.module()));
+                return null;
+            }
+            modules.importState(m, mc.state());
+            moduleSay(m, Tr.of("cobalmoon.share.module_applied", Tr.of(m.name())));
+            return m;
+        } catch (IllegalArgumentException e) {
+            moduleSay(null, Tr.of("cobalmoon.share.invalid", e.getMessage()));
+            return null;
+        }
+    }
+
+    public void saveModuleFile(Module m) {
+        try {
+            java.nio.file.Path dir = modules.store().root().resolve("exports");
+            java.nio.file.Files.createDirectories(dir);
+            String name = m.id().replace(':', '_') + "-" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".cbm";
+            java.nio.file.Files.writeString(dir.resolve(name), ConfigShare.encodeModule(m, settings.sharePosition.get(), settings.shareEnabled.get()) + System.lineSeparator());
+            moduleSay(m, Tr.of("cobalmoon.share.saved", "config/cobalmoon/exports/" + name));
+        } catch (java.io.IOException | IllegalArgumentException e) {
+            moduleSay(m, Tr.of("cobalmoon.share.invalid", e.getMessage()));
         }
     }
 

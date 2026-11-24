@@ -83,7 +83,7 @@ public final class NickHider extends Module {
     }
 
     /** Your name replaced by the alias in a text, keeping every style (other text unchanged). */
-    static Component replaceName(Component text, String name, String alias) {
+    public static Component replaceName(Component text, String name, String alias) {
         if (!text.getString().toLowerCase(Locale.ROOT).contains(name.toLowerCase(Locale.ROOT))) return text;
         MutableComponent out = Component.empty();
         List<Object[]> parts = new ArrayList<>();
@@ -123,35 +123,46 @@ public final class NickHider extends Module {
 
     /** A name tag: your alias, or hidden for other players (Minecraft decides whether it shows at all). */
     public static Component nameTag(Entity entity, Component tag) {
-        if (tag == null || !on() || !(entity instanceof Player p)) return tag;
+        if (tag == null || !(entity instanceof Player p)) return tag;
+        boolean nick = on(), stream = StreamerMode.active();
+        if (!nick && !stream) return tag;
         NickHider m = instance;
         String name = p.getGameProfile().name();
-        if (m.isException(name)) return tag;
         boolean self = p == Minecraft.getInstance().player;
+        if (self && StreamerMode.hidesOwnName()) return replaceName(tag, name, StreamerMode.alias());
+        if (!self && StreamerMode.hidesOthersTags()) return null;
+        if (!nick || m.isException(name)) return tag;
         if (self) return m.hideOwn.get() && m.inNametags.get() ? replaceName(tag, name, m.aliasText()) : tag;
         return m.hideOthers.get() ? null : tag;
     }
 
     /** A tab list name. */
     public static Component tabName(Component shown, String name) {
-        if (!on() || shown == null) return shown;
-        NickHider m = instance;
+        if (shown == null) return shown;
         String own = ownName();
-        if (!m.hideOwn.get() || !m.inTab.get() || own == null || !own.equalsIgnoreCase(name) || m.isException(name)) return shown;
+        boolean self = own != null && own.equalsIgnoreCase(name);
+        if (self && StreamerMode.hidesOwnName()) return replaceName(shown, own, StreamerMode.alias());
+        if (!self && name != null && StreamerMode.hidesOthersTab()) return Component.literal(StreamerMode.othersText());
+        if (!on()) return shown;
+        NickHider m = instance;
+        if (!m.hideOwn.get() || !m.inTab.get() || !self || m.isException(name)) return shown;
         return replaceName(shown, own, m.aliasText());
     }
 
     /** A chat line: your name shown as the alias (the message itself is not changed). */
     public static Component chat(Component line) {
+        line = StreamerMode.chat(line);
+        String own = ownName();
+        if (own != null && StreamerMode.hidesOwnName()) return replaceName(line, own, StreamerMode.alias());
         if (!on()) return line;
         NickHider m = instance;
-        String own = ownName();
         if (!m.hideOwn.get() || !m.inChat.get() || own == null || m.isException(own)) return line;
         return replaceName(line, own, m.aliasText());
     }
 
     /** Whether a player's skin is drawn as Minecraft's default skin. */
     public static boolean defaultSkin(Entity e) {
+        if (e instanceof Player sp && sp == Minecraft.getInstance().player && StreamerMode.hidesOwnSkin()) return true;
         if (!on() || !(e instanceof Player p)) return false;
         NickHider m = instance;
         if (m.isException(p.getGameProfile().name())) return false;

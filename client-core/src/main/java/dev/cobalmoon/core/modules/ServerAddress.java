@@ -64,14 +64,14 @@ public final class ServerAddress extends Module {
         if (mc.isLocalServer()) return hideSingleplayer.get() ? null : Tr.of("cobalmoon.server.singleplayer");
         ServerData d = mc.getCurrentServer();
         if (d == null) return Tr.of("cobalmoon.server.unknown");
-        if (d.isRealm()) return Tr.of("cobalmoon.server.realms", d.name);
-        if (d.isLan()) return Tr.of("cobalmoon.server.lan", text(show.get(), d.name, d.ip));
-        return text(show.get(), d.name, d.ip);
+        if (d.isRealm()) return StreamerMode.serverLabel(Tr.of("cobalmoon.server.realms", d.name), d);
+        if (d.isLan()) return StreamerMode.serverLabel(Tr.of("cobalmoon.server.lan", text(show.get(), d.name, d.ip)), d);
+        return StreamerMode.serverLabel(text(show.get(), d.name, d.ip), d);
     }
 
     /** The server's own icon, as saved in your server list; uploaded once per icon. Null when there is none. */
     private String icon() {
-        if (!icon.get()) return null;
+        if (!icon.get() || StreamerMode.hidesServerIcon()) return null;
         Minecraft mc = Minecraft.getInstance();
         ServerData d = mc.isLocalServer() ? null : mc.getCurrentServer();
         byte[] bytes = d == null ? null : d.getIconBytes();
