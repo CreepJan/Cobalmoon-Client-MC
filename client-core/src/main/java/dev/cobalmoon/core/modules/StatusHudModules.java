@@ -106,37 +106,51 @@ public final class StatusHudModules {
 
             @Override public boolean supportsBackground() { return true; }
 
+            /** Icon size and row height follow the HUD appearance's icon size. */
+            private int icon(HudCanvas c) { return c.style().iconSize(); }
+
+            private int row(HudCanvas c) { return Math.max(icon(c), c.lineHeight()) + 2; }
+
+            private int pad(HudCanvas c) { return Math.max(2, c.style().padding() / 2); }
+
             private int cellW(HudCanvas c, boolean preview) {
-                int w = 16;
-                for (ItemStack s : stacks(preview)) w = Math.max(w, 18 + c.textWidth(label(s)));
+                int w = icon(c);
+                for (ItemStack s : stacks(preview)) w = Math.max(w, icon(c) + 2 + c.styledWidth(label(s)));
                 return w;
             }
 
             @Override
             public int width(HudCanvas c, boolean preview) {
                 int n = Math.max(1, stacks(preview).size());
-                return horizontal.get() ? n * (cellW(c, preview) + 2) : cellW(c, preview) + 4;
+                return horizontal.get() ? n * (cellW(c, preview) + 2) + pad(c) : cellW(c, preview) + pad(c) * 2;
             }
 
             @Override
             public int height(HudCanvas c, boolean preview) {
                 int n = Math.max(1, stacks(preview).size());
-                return horizontal.get() ? 20 : n * 18 + 2;
+                return horizontal.get() ? row(c) + pad(c) * 2 : n * row(c) + pad(c) * 2;
             }
 
             @Override
             public void render(HudCanvas c, boolean preview) {
                 int i = 0;
-                int cw = cellW(c, preview);
+                int cw = cellW(c, preview), ic = icon(c), rh = row(c), pad = pad(c);
                 for (ItemStack s : stacks(preview)) {
-                    int x = horizontal.get() ? 2 + i * (cw + 2) : 2;
-                    int y = horizontal.get() ? 2 : 1 + i * 18;
-                    if (c instanceof GuiCanvas g) g.item(s, x, y);
+                    int x = horizontal.get() ? pad + i * (cw + 2) : pad;
+                    int y = horizontal.get() ? pad : pad + i * rh;
+                    if (c instanceof GuiCanvas g) {
+                        g.push(x, y + (rh - ic) / 2f, ic / 16f);
+                        try {
+                            g.item(s, 0, 0);
+                        } finally {
+                            g.pop();
+                        }
+                    }
                     String text = label(s);
                     int color = s.isDamageableItem()
                             ? durabilityColor(1f - (float) s.getDamageValue() / Math.max(1, s.getMaxDamage()))
                             : layout().textColor;
-                    c.text(text, x + 18, y + 4, color, layout().shadow);
+                    c.styledText(text, x + ic + 2, y + (rh - c.lineHeight()) / 2, color, layout().shadow);
                     i++;
                 }
             }

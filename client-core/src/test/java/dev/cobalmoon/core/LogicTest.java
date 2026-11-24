@@ -103,7 +103,9 @@ class LogicTest {
         assertEquals(8, r.fills.size());
         List<int[]> arms = r.fills.subList(4, 8);
         for (int[] a : arms) assertEquals(dev.cobalmoon.api.theme.DefaultTokens.ACCENT, a[4]);
-        int[] left = arms.get(0), right = arms.get(1);
+        // the horizontal arms: one row tall, left and right of the centre
+        int[] left = arms.stream().filter(a -> a[3] - a[1] == 1 && a[2] <= 240).findFirst().orElseThrow();
+        int[] right = arms.stream().filter(a -> a[3] - a[1] == 1 && a[0] > 240).findFirst().orElseThrow();
         assertEquals(240 - left[2], right[0] - 241, "gap is equal on both sides of the 1px centre");
         assertEquals(left[2] - left[0], right[2] - right[0], "arms have equal length");
     }

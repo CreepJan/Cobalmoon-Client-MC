@@ -2821,6 +2821,172 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(3);
         }
 
+        // --- HUD Appearance: the same HUDs in each base style, one with its own look; the controls change the real HUD.
+        {
+            server.runCommand("tp @p 220.5 -60 220.5 0 10");
+            String[] ids = {"fps", "cps", "coordinates", "ping", "keystrokes", "potions", "timers"};
+            boolean[] wasOn = new boolean[ids.length];
+            ctx.runOnClient(mc -> {
+                for (int i = 0; i < ids.length; i++) {
+                    wasOn[i] = module(ids[i]).isEnabled();
+                    module(ids[i]).setEnabled(true);
+                }
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+            });
+            var app = module("hud_appearance");
+            check(ctx.computeOnClient(mc -> app.isEnabled()), "the shared appearance is always on");
+            for (String base : new String[]{"COBALT_GLASS", "SOFT_ROUNDED", "MINIMAL", "VANILLA"}) {
+                ctx.runOnClient(mc -> app.setting("base").fromJson(base));
+                ctx.waitTicks(4);
+                ctx.takeScreenshot("cobalmoon-appearance-" + base.toLowerCase(java.util.Locale.ROOT));
+            }
+            ctx.runOnClient(mc -> app.setting("base").fromJson("COBALT_GLASS"));
+            // the shared values reach the real HUD: a wider padding makes the FPS panel wider
+            HudElement fpsEl = module("fps").hudElements().get(0);
+            ctx.runOnClient(mc -> app.setting("padding").fromJson(10));
+            ctx.waitTicks(2);
+            check(ctx.computeOnClient(mc -> {
+                return dev.cobalmoon.core.render.HudStyles.resolve(fpsEl).padding() == 10;
+            }), "the FPS element follows the shared padding");
+            ctx.runOnClient(mc -> app.setting("padding").fromJson(4));
+            // one element with its own look: yellow text, square, Minecraft font
+            ctx.runOnClient(mc -> {
+                var l = fpsEl.layout();
+                l.setStyle(dev.cobalmoon.core.render.HudStyles.resolve(fpsEl));
+                l.customStyle = true;
+                l.textColor = 0xFFFFD54A;
+                l.font = dev.cobalmoon.api.hud.HudStyle.Font.MINECRAFT;
+                l.styleBase = dev.cobalmoon.api.hud.HudStyle.Base.SOFT_ROUNDED;
+                l.radius = 8;
+                app.setting("base").fromJson("COBALT_GLASS");
+            });
+            ctx.waitTicks(4);
+            ctx.takeScreenshot("cobalmoon-appearance-own");
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.render.HudStyles.resolve(fpsEl).text() == 0xFFFFD54A),
+                    "an element's own appearance wins over the shared one");
+            ctx.runOnClient(mc -> fpsEl.resetStyle());
+            check(ctx.computeOnClient(mc -> !fpsEl.layout().customStyle), "reset: it follows the shared look again");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(app);
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-appearance");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                ((dev.cobalmoon.core.modules.HudAppearance) app).resetAll();
+                for (int i = 0; i < ids.length; i++) module(ids[i]).setEnabled(wasOn[i]);
+            });
+            ctx.waitTicks(3);
+        }
+
+        // --- PvP tools: crosshair on a target, hit registration, combat inputs, PvP items on the hotbar, zoom, free look.
+        {
+            server.runCommand("fill 228 -60 228 234 -58 236 minecraft:air");
+            server.runCommand("tp @p 231.5 -60 230.5 0 20");
+            server.runCommand("summon minecraft:pig 231.5 -60 232.8 {NoAI:1b,Health:200f,Attributes:[{id:\"minecraft:max_health\",base:200d}]}");
+            ctx.runOnClient(mc -> {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                for (String id : new String[]{"crosshair", "hit_registration", "combat_inputs", "pvp_items"}) module(id).setEnabled(true);
+                ((dev.cobalmoon.core.modules.CrosshairModule) module("crosshair")).apply(dev.cobalmoon.core.modules.CrosshairModule.Preset.SWORD);
+            });
+            ctx.waitTicks(10);
+            ctx.waitFor(mc -> mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult, 60);
+            ctx.takeScreenshot("cobalmoon-pvp-crosshair-target");
+            // hits with a W-tap after the first one
+            ctx.getInput().holdKey(o -> o.keyUp);
+            ctx.waitTicks(2);
+            ctx.getInput().releaseKey(o -> o.keyUp);
+            for (int i = 0; i < 4; i++) {
+                ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                if (i == 0) {
+                    ctx.waitTicks(1);
+                    ctx.getInput().holdKey(o -> o.keyUp);
+                    ctx.waitTicks(2);
+                    ctx.getInput().releaseKey(o -> o.keyUp);
+                    ctx.waitTicks(3);
+                    ctx.getInput().holdKey(o -> o.keyUp);
+                    ctx.waitTicks(1);
+                    ctx.getInput().releaseKey(o -> o.keyUp);
+                }
+                ctx.waitTicks(14);
+            }
+            server.runCommand("tp @p 231.5 -60 230.5 0 20"); // back where it was, in case it walked
+            ctx.waitTicks(10);
+            var hr = (dev.cobalmoon.core.modules.HitRegistration) module("hit_registration");
+            check(ctx.computeOnClient(mc -> hr.stats().registered()) > 0, "hits are registered and timed: " + ctx.computeOnClient(mc -> hr.stats().attacks()));
+            check(ctx.computeOnClient(mc -> !Float.isNaN(hr.stats().lastDelay()) && hr.stats().lastDelay() < 1000), "a delay was measured");
+            ctx.takeScreenshot("cobalmoon-pvp-hitreg-inputs");
+            // an ender pearl thrown: its cooldown on the hotbar
+            server.runCommand("item replace entity @p hotbar.2 with minecraft:ender_pearl 16");
+            server.runCommand("give @p minecraft:ender_pearl 16");
+            ctx.getInput().pressKey(o -> o.keyHotbarSlots[2]);
+            ctx.waitTicks(2);
+            ctx.runOnClient(mc -> mc.player.setXRot(-40f));
+            ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT);
+            ctx.waitTicks(6);
+            check(ctx.computeOnClient(mc -> mc.player.getCooldowns().getCooldownPercent(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENDER_PEARL), 0f) > 0f),
+                    "the pearl is on cooldown");
+            ctx.takeScreenshot("cobalmoon-pvp-items-hotbar");
+            ctx.waitTicks(30);
+            ctx.runOnClient(mc -> mc.player.setXRot(20f));
+            // zoom: wheel within its limits, slower mouse while zoomed
+            ctx.runOnClient(mc -> {
+                module("zoom").setting("vignette").fromJson(0.5);
+                module("zoom").setting("mode").fromJson("TOGGLE");
+            });
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_C);
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ZoomModule.isZooming()), "zoom on");
+            ctx.runOnClient(mc -> { for (int i = 0; i < 3; i++) dev.cobalmoon.core.modules.ZoomModule.consumeScroll(1); });
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ZoomModule.mouseScale() < 0.3), "the mouse turns slower when zoomed in");
+            ctx.takeScreenshot("cobalmoon-pvp-zoom");
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_C);
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ZoomModule.mouseScale() == 1.0), "normal speed again");
+            // free look in front of the player, the view locked while looking
+            ctx.runOnClient(mc -> {
+                module("freelook").setEnabled(true);
+                module("freelook").setting("mode").fromJson("TOGGLE");
+                module("freelook").setting("perspective").fromJson("THIRD_FRONT");
+            });
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> mc.options.getCameraType() == net.minecraft.client.CameraType.THIRD_PERSON_FRONT), "free look in front");
+            ctx.runOnClient(mc -> mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK)); // as if F5 were pressed
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> mc.options.getCameraType() == net.minecraft.client.CameraType.THIRD_PERSON_FRONT), "the view stays locked while looking");
+            ctx.takeScreenshot("cobalmoon-pvp-freelook-front");
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
+            ctx.waitTicks(15);
+            check(ctx.computeOnClient(mc -> mc.options.getCameraType() == net.minecraft.client.CameraType.FIRST_PERSON), "back to first person");
+            // the crosshair panel (previews, presets, drawing grid)
+            ctx.runOnClient(mc -> module("crosshair").setting("style").fromJson("CUSTOM"));
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MODULES);
+                menu.select(module("crosshair"));
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-crosshair");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                for (String id : new String[]{"crosshair", "hit_registration", "combat_inputs", "pvp_items", "zoom", "freelook"}) {
+                    for (var st : module(id).settings()) st.reset();
+                }
+                for (String id : new String[]{"hit_registration", "combat_inputs", "pvp_items", "freelook"}) module(id).setEnabled(false);
+            });
+            server.runCommand("kill @e[type=minecraft:pig]");
+            server.runCommand("clear @p minecraft:ender_pearl");
+            ctx.waitTicks(3);
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
         int savedAccent = ctx.computeOnClient(mc -> {

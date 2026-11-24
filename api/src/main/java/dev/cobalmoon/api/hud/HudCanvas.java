@@ -32,6 +32,20 @@ public interface HudCanvas {
     }
 
     /** GUI-scaled screen size. */
+    // ---- styled text (the HUD appearance) --------------------------------------------------------------------
+
+    /** The appearance of the element being drawn (the classic look where none is set). */
+    default HudStyle style() { return HudStyle.CLASSIC; }
+
+    /** Height of one line of styled text. */
+    default int lineHeight() { return fontHeight(); }
+
+    /** Width of {@code text} in the styled font and size. */
+    default int styledWidth(String text) { return textWidth(text); }
+
+    /** Draws {@code text} in the styled font and size; {@code shadow} is also subject to the style's text shadow. */
+    default void styledText(String text, int x, int y, int argb, boolean shadow) { text(text, x, y, argb, shadow); }
+
     int screenWidth();
 
     int screenHeight();

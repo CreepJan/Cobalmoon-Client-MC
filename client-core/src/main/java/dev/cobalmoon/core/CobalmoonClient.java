@@ -82,6 +82,7 @@ public final class CobalmoonClient implements ClientModInitializer {
 
         // HUD
         modules.register(new dev.cobalmoon.core.modules.BrandHud());
+        modules.register(new dev.cobalmoon.core.modules.HudAppearance());
         modules.register(new FpsModule());
         modules.register(new CpsModule());
         modules.register(new KeystrokesModule());
@@ -179,6 +180,9 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.NameTags());
         modules.register(new dev.cobalmoon.core.modules.LandingFx());
         modules.register(new dev.cobalmoon.core.modules.Trails());
+        modules.register(new dev.cobalmoon.core.modules.HitRegistration());
+        modules.register(new dev.cobalmoon.core.modules.CombatInputs());
+        modules.register(new dev.cobalmoon.core.modules.PvpItems());
         dev.cobalmoon.core.modules.InventoryTweaks invTweaks = modules.register(new dev.cobalmoon.core.modules.InventoryTweaks());
         dev.cobalmoon.core.modules.InventoryTweaks.register();
         dev.cobalmoon.core.modules.AudioSubtitles subtitles = modules.register(new dev.cobalmoon.core.modules.AudioSubtitles());
@@ -237,6 +241,9 @@ public final class CobalmoonClient implements ClientModInitializer {
             if (hi != null) hi.drawHud(c);
             var it = dev.cobalmoon.core.modules.InventoryTweaks.module();
             if (it != null) it.drawHotbar(c);
+            var pvpItems = dev.cobalmoon.core.modules.PvpItems.module();
+            if (pvpItems != null) pvpItems.drawHotbar(c);
+            dev.cobalmoon.core.modules.ZoomModule.drawOverlay(c);
             dev.cobalmoon.core.editor.FreeLookBadge.draw(c);
             for (HudElement e : modules.hudElements()) {
                 if (e.isVisible()) HudRenderer.render(e, c, false, t -> reportHudError(e, t));

@@ -36,6 +36,12 @@ public abstract class HudElement {
 
     public final void resetLayout() { layout.copyFrom(defaults); }
 
+    /** The layout this element starts with (do not change it). */
+    public final HudLayout defaultLayout() { return defaults; }
+
+    /** Puts back only the element's appearance (it follows the shared HUD Appearance again); position and size stay. */
+    public final void resetStyle() { layout.copyStyleFrom(defaults); }
+
     public final Module owner() { return owner; }
 
     /** Called by {@link Module#hud}. */

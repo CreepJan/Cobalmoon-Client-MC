@@ -67,7 +67,7 @@ public final class ModuleManager implements ModuleRegistry {
         }
         if (saved.get("hud") instanceof Map<?, ?> hud) {
             for (HudElement e : module.hudElements()) {
-                if (hud.get(e.id()) instanceof Map<?, ?> layout) e.layout().fromJson(layout);
+                if (hud.get(e.id()) instanceof Map<?, ?> layout) loadLayout(e, layout);
             }
         }
         boolean enabled = saved.get("enabled") instanceof Boolean b ? b : module.enabledByDefault();
@@ -88,11 +88,23 @@ public final class ModuleManager implements ModuleRegistry {
         }
         if (data.get("hud") instanceof Map<?, ?> hud) {
             for (HudElement e : module.hudElements()) {
-                if (hud.get(e.id()) instanceof Map<?, ?> layout) e.layout().fromJson(layout);
+                if (hud.get(e.id()) instanceof Map<?, ?> layout) loadLayout(e, layout);
             }
         }
         if (data.get("enabled") instanceof Boolean b) module.setEnabled(b);
         markDirty(module);
+    }
+
+    /**
+     * Applies a saved layout. Layouts saved before the shared HUD Appearance keep position, scale and opacity; if the
+     * player had changed their colours, panel or text shadow, the element keeps them as its own appearance (with the
+     * new rounded look), otherwise it follows the shared appearance.
+     */
+    static void loadLayout(HudElement e, Map<?, ?> saved) {
+        e.layout().fromJson(saved);
+        if (dev.cobalmoon.api.hud.HudLayout.savedBeforeAppearance(saved)) {
+            e.layout().customStyle = e.layout().classicLookDiffers(e.defaultLayout());
+        }
     }
 
     /** Current state of one module, in the config-file format. */

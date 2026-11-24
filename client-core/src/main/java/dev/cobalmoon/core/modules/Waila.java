@@ -208,21 +208,25 @@ public final class Waila extends Module {
 
         private boolean hasIcon(Info i) { return i != null && !i.icon().isEmpty(); }
 
+        private int pad(HudCanvas c) { return c.style().padding(); }
+
+        private int icon(HudCanvas c) { return c.style().iconSize(); }
+
         @Override
         public int width(HudCanvas c, boolean preview) {
             Info i = info(preview);
             if (i == null) return 40;
-            int w = c.textWidth(i.name());
-            for (String l : i.lines()) w = Math.max(w, c.textWidth(l));
-            return w + PAD * 2 + (hasIcon(i) ? ICON + GAP : 0);
+            int w = c.styledWidth(i.name());
+            for (String l : i.lines()) w = Math.max(w, c.styledWidth(l));
+            return w + pad(c) * 2 + (hasIcon(i) ? icon(c) + GAP : 0);
         }
 
         @Override
         public int height(HudCanvas c, boolean preview) {
             Info i = info(preview);
             int n = i == null ? 1 : 1 + i.lines().size();
-            int text = n * c.fontHeight() + (n - 1) * LINE;
-            return Math.max(text, hasIcon(i) ? ICON : 0) + PAD * 2;
+            int text = n * c.lineHeight() + (n - 1) * c.style().lineSpacing();
+            return Math.max(text, hasIcon(i) ? icon(c) : 0) + pad(c) * 2;
         }
 
         @Override
@@ -231,21 +235,30 @@ public final class Waila extends Module {
             if (i == null) return;
             HudLayout l = layout();
             int w = width(c, preview), h = height(c, preview);
-            if (border.get()) c.outline(0, 0, w, h, borderColor.get());
-            int x = PAD;
+            int pad = pad(c), ic = icon(c), gapLines = c.style().lineSpacing();
+            if (border.get()) { // its own edge colour, following the panel's corners
+                if (c instanceof GuiCanvas g) dev.cobalmoon.core.render.Panels.ring(g, 0, 0, w, h, c.style(), borderColor.get(), 1);
+                else c.outline(0, 0, w, h, borderColor.get());
+            }
+            int x = pad;
             if (hasIcon(i) && c instanceof GuiCanvas g) {
-                g.item(i.icon(), PAD, (h - ICON) / 2);
-                x += ICON + GAP;
+                g.push(pad, (h - ic) / 2f, ic / 16f);
+                try {
+                    g.item(i.icon(), 0, 0);
+                } finally {
+                    g.pop();
+                }
+                x += ic + GAP;
             } else if (hasIcon(i)) {
-                x += ICON + GAP;
+                x += ic + GAP;
             }
             int n = 1 + i.lines().size();
-            int text = n * c.fontHeight() + (n - 1) * LINE;
+            int text = n * c.lineHeight() + (n - 1) * gapLines;
             int y = (h - text) / 2;
-            c.text(i.name(), x, y, l.textColor, l.shadow);
+            c.styledText(i.name(), x, y, l.textColor, l.shadow);
             for (String line : i.lines()) {
-                y += c.fontHeight() + LINE;
-                c.text(line, x, y, extraColor.get(), l.shadow);
+                y += c.lineHeight() + gapLines;
+                c.styledText(line, x, y, extraColor.get(), l.shadow);
             }
         }
     }

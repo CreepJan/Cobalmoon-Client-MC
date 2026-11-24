@@ -84,6 +84,70 @@ public interface GuiCanvas extends HudCanvas {
      */
     void uiText(String text, int x, int y, int size, boolean bold, int argb);
 
+    // ---- styled text: the HUD appearance's font, size and shadow -------------------------------------------------
+
+    @Override
+    default dev.cobalmoon.api.hud.HudStyle style() { return HudStyles.current(); }
+
+    /** Real pixels per GUI unit for styled text: the element's (set by the renderer), else the current pose's. */
+    private float textPixels() {
+        float k = HudStyles.unitPixels();
+        return k > 0 ? k : Panels.pixels(this);
+    }
+
+    /** Inter's pixel size for the style at {@code k} pixels per unit (Minecraft's line is 9 units). */
+    private int interPx(dev.cobalmoon.api.hud.HudStyle s, float k) {
+        return dev.cobalmoon.core.ui.UiFont.snap(9f * s.textScale() * k);
+    }
+
+    @Override
+    default int lineHeight() {
+        var s = style();
+        if (s.font() == dev.cobalmoon.api.hud.HudStyle.Font.MINECRAFT) return Math.max(1, Math.round(fontHeight() * s.textScale()));
+        float k = textPixels();
+        return Math.max(1, (int) Math.ceil(interPx(s, k) / k));
+    }
+
+    @Override
+    default int styledWidth(String text) {
+        var s = style();
+        if (s.font() == dev.cobalmoon.api.hud.HudStyle.Font.MINECRAFT) return (int) Math.ceil(textWidth(text) * s.textScale());
+        float k = textPixels();
+        return (int) Math.ceil(uiWidth(text, interPx(s, k), s.font() == dev.cobalmoon.api.hud.HudStyle.Font.INTER_BOLD) / k);
+    }
+
+    @Override
+    default void styledText(String text, int x, int y, int argb, boolean shadow) {
+        var s = style();
+        boolean shade = shadow && s.textShadow();
+        if (s.font() == dev.cobalmoon.api.hud.HudStyle.Font.MINECRAFT) {
+            if (s.textScale() == 1f) {
+                text(text, x, y, argb, shade);
+                return;
+            }
+            push(x, y, s.textScale());
+            try {
+                text(text, 0, 0, argb, shade);
+            } finally {
+                pop();
+            }
+            return;
+        }
+        float k = textPixels();
+        int px = interPx(s, k);
+        boolean bold = s.font() == dev.cobalmoon.api.hud.HudStyle.Font.INTER_BOLD;
+        push(x, y, 1f / k); // real pixels: Inter stays crisp at every GUI scale
+        try {
+            if (shade) {
+                int o = Math.max(1, Math.round(px / 14f));
+                uiText(text, o, o, px, bold, (((argb >>> 24) * 0x90 / 0xFF) << 24) | 0x05080F);
+            }
+            uiText(text, 0, 0, px, bold, argb);
+        } finally {
+            pop();
+        }
+    }
+
     /** Minecraft text with its own style (font, colour) at GUI scale; the style's colour wins over {@code argb}'s. */
     default void component(net.minecraft.network.chat.Component text, int x, int y, int argb) {}
 

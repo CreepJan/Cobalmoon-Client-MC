@@ -1366,12 +1366,7 @@ public final class ClientMenu {
                 sliderRow(c, Tr.of("cobalmoon.attack.pos_y"), String.valueOf(l.offsetY), (l.offsetY + lim) / (2.0 * lim),
                         f -> { l.offsetY = (int) Math.round(f * 2 * lim) - lim; dirty.run(); });
             } else {
-            if (el.supportsBackground()) {
-                toggleRow(c, Tr.of("cobalmoon.editor.background"), l.background, () -> { l.background = !l.background; dirty.run(); }, el);
-                colorRow(c, Tr.of("cobalmoon.editor.background_color"), () -> l.backgroundColor, v -> { l.backgroundColor = v; dirty.run(); });
-            }
-            colorRow(c, Tr.of("cobalmoon.editor.text_color"), () -> l.textColor, v -> { l.textColor = v; dirty.run(); });
-            colorRow(c, Tr.of("cobalmoon.editor.accent_color"), () -> l.accentColor, v -> { l.accentColor = v; dirty.run(); });
+            hudStyleRows(c, el, l, dirty);
             toggleRow(c, Tr.of("cobalmoon.setting.rgb"), l.rgb, () -> { l.rgb = !l.rgb; dirty.run(); }, el.id() + ".rgb");
             if (l.rgb) {
                 toggleRow(c, Tr.of("cobalmoon.setting.rgb_text"), l.rgbText, () -> { l.rgbText = !l.rgbText; dirty.run(); }, el.id() + ".rgb_text");
@@ -1379,7 +1374,6 @@ public final class ClientMenu {
                         (l.rgbSpeed - HudLayout.MIN_RGB_SECONDS) / (HudLayout.MAX_RGB_SECONDS - HudLayout.MIN_RGB_SECONDS),
                         f -> { l.setRgbSpeed((float) (HudLayout.MIN_RGB_SECONDS + f * (HudLayout.MAX_RGB_SECONDS - HudLayout.MIN_RGB_SECONDS))); dirty.run(); });
             }
-            toggleRow(c, Tr.of("cobalmoon.editor.shadow"), l.shadow, () -> { l.shadow = !l.shadow; dirty.run(); }, el.id() + ".shadow");
             if (m instanceof dev.cobalmoon.core.modules.TargetHud) {
                 // where it sits, from the centre of the screen (also movable in the HUD editor)
                 int lim = 220;
@@ -1420,6 +1414,12 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.NameTags nt) nameTagsEditor(c, nt);
         if (m instanceof dev.cobalmoon.core.modules.LandingFx lf) landingEditor(c, lf);
         if (m instanceof dev.cobalmoon.core.modules.Trails tr) trailsEditor(c, tr);
+        if (m instanceof dev.cobalmoon.core.modules.HudAppearance ha) appearanceEditor(c, ha);
+        if (m instanceof dev.cobalmoon.core.modules.CrosshairModule ch) crosshairEditor(c, ch);
+        if (m instanceof dev.cobalmoon.core.modules.ZoomModule zm) sectioned(c, zm, zm.sections(), "cobalmoon.zoom.section.zoom", "cobalmoon.zoom.section.wheel", "cobalmoon.zoom.section.aim", "cobalmoon.zoom.section.look");
+        if (m instanceof dev.cobalmoon.core.modules.HitRegistration hr) sectioned(c, hr, hr.sections(), "cobalmoon.hitreg.section.lines", "cobalmoon.hitreg.section.graph", "cobalmoon.hitreg.section.measure");
+        if (m instanceof dev.cobalmoon.core.modules.CombatInputs ci) sectioned(c, ci, ci.sections(), "cobalmoon.inputs.section.timeline", "cobalmoon.inputs.section.techniques", "cobalmoon.inputs.section.colours");
+        if (m instanceof dev.cobalmoon.core.modules.PvpItems pi) sectioned(c, pi, pi.sections(), "cobalmoon.pvpitems.section.items", "cobalmoon.pvpitems.section.hotbar", "cobalmoon.pvpitems.section.counter");
         if (m instanceof dev.cobalmoon.core.modules.TierTagger tt) {
             infoRow(c, Tr.of("cobalmoon.tiers.source"), WARN);
             String[] titles = {"cobalmoon.tiers.section.network", "cobalmoon.tiers.section.tags", "cobalmoon.tiers.section.colors"};
@@ -1544,6 +1544,12 @@ public final class ClientMenu {
                 || m instanceof dev.cobalmoon.core.modules.BrandHud
                 || m instanceof dev.cobalmoon.core.modules.LandingFx
                 || m instanceof dev.cobalmoon.core.modules.Trails
+                || m instanceof dev.cobalmoon.core.modules.HudAppearance
+                || m instanceof dev.cobalmoon.core.modules.CrosshairModule
+                || m instanceof dev.cobalmoon.core.modules.ZoomModule
+                || m instanceof dev.cobalmoon.core.modules.HitRegistration
+                || m instanceof dev.cobalmoon.core.modules.CombatInputs
+                || m instanceof dev.cobalmoon.core.modules.PvpItems
                 || m instanceof dev.cobalmoon.core.modules.Cosmetics
                 || m instanceof dev.cobalmoon.core.modules.AudioSubtitles
                 || m instanceof dev.cobalmoon.core.modules.HealthIndicators ? List.of() // their own sections
@@ -2861,6 +2867,159 @@ public final class ClientMenu {
             int sw = Math.min(w - d(20), c.uiWidth(s, fs(11), false));
             c.uiText(Glass.ellipsize(c, s, w - d(20), fs(11), false), x + (w - sw) / 2, y + d(10), fs(11), false, FAINT);
         }
+    }
+
+    /**
+     * An element's appearance: it follows the shared HUD Appearance, or (switched on) has its own, starting from what
+     * it looks like now. Every control here changes the real HUD; "reset" makes it follow the shared look again.
+     */
+    private void hudStyleRows(GuiCanvas c, HudElement el, HudLayout l, Runnable dirty) {
+        toggleRow(c, Tr.of("cobalmoon.appearance.custom"), l.customStyle, () -> {
+            if (!l.customStyle) {
+                l.setStyle(dev.cobalmoon.core.render.HudStyles.resolve(el)); // start from the look it has now
+                l.customStyle = true;
+            } else {
+                l.customStyle = false;
+            }
+            dirty.run();
+        }, el.id() + ".custom_style");
+        if (!l.customStyle) {
+            infoRow(c, Tr.of("cobalmoon.appearance.follows"), FAINT);
+            var app = dev.cobalmoon.core.modules.HudAppearance.module();
+            if (app != null) buttonRow(c, Tr.of("cobalmoon.appearance.open"), false, () -> select(app));
+            return;
+        }
+        enumRow(c, Tr.of("cobalmoon.appearance.base"), Tr.of("cobalmoon.appearance.base." + l.styleBase.name().toLowerCase(Locale.ROOT)), dir -> {
+            var all = dev.cobalmoon.api.hud.HudStyle.Base.values();
+            l.styleBase = all[Math.floorMod(l.styleBase.ordinal() + dir, all.length)];
+            dirty.run();
+        });
+        sliderRow(c, Tr.of("cobalmoon.appearance.radius"), String.format(Locale.ROOT, "%.1f", l.radius), l.radius / 12.0,
+                f -> { l.radius = Math.round(f * 24) / 2f; dirty.run(); });
+        if (el.supportsBackground()) {
+            toggleRow(c, Tr.of("cobalmoon.editor.background"), l.background, () -> { l.background = !l.background; dirty.run(); }, el.id() + ".bg");
+        }
+        colorRow(c, Tr.of("cobalmoon.appearance.background"), () -> l.backgroundColor, v -> { l.backgroundColor = v; dirty.run(); });
+        sliderRow(c, Tr.of("cobalmoon.appearance.background_opacity"), Math.round((l.backgroundColor >>> 24) / 2.55f) + "%",
+                (l.backgroundColor >>> 24) / 255.0, f -> { l.backgroundColor = ((int) Math.round(f * 255) << 24) | (l.backgroundColor & 0xFFFFFF); dirty.run(); });
+        colorRow(c, Tr.of("cobalmoon.appearance.border"), () -> l.borderColor, v -> { l.borderColor = v; dirty.run(); });
+        sliderRow(c, Tr.of("cobalmoon.appearance.border_opacity"), Math.round((l.borderColor >>> 24) / 2.55f) + "%",
+                (l.borderColor >>> 24) / 255.0, f -> { l.borderColor = ((int) Math.round(f * 255) << 24) | (l.borderColor & 0xFFFFFF); dirty.run(); });
+        sliderRow(c, Tr.of("cobalmoon.appearance.border_width"), String.format(Locale.ROOT, "%.1f px", l.borderWidth), l.borderWidth / 4.0,
+                f -> { l.borderWidth = Math.round(f * 8) / 2f; dirty.run(); });
+        sliderRow(c, Tr.of("cobalmoon.appearance.shadow"), Math.round(l.shadowStrength * 100) + "%", l.shadowStrength,
+                f -> { l.shadowStrength = Math.round(f * 20) / 20f; dirty.run(); });
+        sliderRow(c, Tr.of("cobalmoon.appearance.shadow_blur"), String.format(Locale.ROOT, "%.1f", l.shadowBlur), l.shadowBlur / 10.0,
+                f -> { l.shadowBlur = Math.round(f * 20) / 2f; dirty.run(); });
+        colorRow(c, Tr.of("cobalmoon.appearance.text"), () -> l.textColor, v -> { l.textColor = v; dirty.run(); });
+        enumRow(c, Tr.of("cobalmoon.appearance.font"), Tr.of("cobalmoon.appearance.font." + l.font.name().toLowerCase(Locale.ROOT)), dir -> {
+            var all = dev.cobalmoon.api.hud.HudStyle.Font.values();
+            l.font = all[Math.floorMod(l.font.ordinal() + dir, all.length)];
+            dirty.run();
+        });
+        sliderRow(c, Tr.of("cobalmoon.appearance.text_scale"), String.format(Locale.ROOT, "%.2fx", l.textScale), (l.textScale - 0.75) / 0.75,
+                f -> { l.textScale = Math.round((0.75 + f * 0.75) * 20) / 20f; dirty.run(); });
+        toggleRow(c, Tr.of("cobalmoon.appearance.text_shadow"), l.shadow, () -> { l.shadow = !l.shadow; dirty.run(); }, el.id() + ".shadow");
+        colorRow(c, Tr.of("cobalmoon.appearance.accent"), () -> l.accentColor, v -> { l.accentColor = v; dirty.run(); });
+        sliderRow(c, Tr.of("cobalmoon.appearance.padding"), String.valueOf(l.padding), l.padding / 12.0,
+                f -> { l.padding = (int) Math.round(f * 12); dirty.run(); });
+        sliderRow(c, Tr.of("cobalmoon.appearance.line_spacing"), String.valueOf(l.lineSpacing), l.lineSpacing / 10.0,
+                f -> { l.lineSpacing = (int) Math.round(f * 10); dirty.run(); });
+        sliderRow(c, Tr.of("cobalmoon.appearance.icon_size"), String.valueOf(l.iconSize), (l.iconSize - 8) / 24.0,
+                f -> { l.iconSize = 8 + (int) Math.round(f * 24); dirty.run(); });
+        toggleRow(c, Tr.of("cobalmoon.appearance.animate"), l.animate, () -> { l.animate = !l.animate; dirty.run(); }, el.id() + ".animate");
+        buttonRow(c, Tr.of("cobalmoon.appearance.reset_element"), false, () -> { el.resetStyle(); dirty.run(); });
+    }
+
+    /** The shared HUD Appearance: a live preview of two HUDs that follow it, then every option. */
+    private void appearanceEditor(GuiCanvas c, dev.cobalmoon.core.modules.HudAppearance ha) {
+        infoRow(c, Tr.of("cobalmoon.appearance.intro"), MUTED);
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        for (String id : new String[]{"fps", "keystrokes"}) {
+            var mod = modules.get(id).orElse(null);
+            if (mod != null && !mod.hudElements().isEmpty()) elementPreview(c, mod.hudElements().get(0), true);
+        }
+        String[] titles = {"cobalmoon.appearance.section.base", "cobalmoon.appearance.section.panel", "cobalmoon.appearance.section.text",
+                "cobalmoon.appearance.section.spacing", "cobalmoon.appearance.section.motion"};
+        var sections = ha.sections();
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, ha);
+        }
+        buttonRow(c, Tr.of("cobalmoon.appearance.reset_all"), false, () -> { ha.resetAll(); modules.markDirty(ha); });
+        infoRow(c, Tr.of("cobalmoon.appearance.help"), FAINT);
+    }
+
+    /** A module's settings under section titles (a section whose rows are all hidden is left out), then reset. */
+    private void sectioned(GuiCanvas c, Module m, List<List<Setting<?>>> sections, String... titles) {
+        for (int i = 0; i < sections.size(); i++) {
+            if (sections.get(i).stream().allMatch(Setting::isHidden)) continue;
+            section(c, Tr.of(titles[i]));
+            for (Setting<?> s : sections.get(i)) if (!s.isHidden()) settingRow(c, s, m);
+        }
+        buttonRow(c, Tr.of("cobalmoon.shulker.reset"), false, () -> {
+            for (var s : m.settings()) s.reset();
+            modules.markDirty(m);
+        });
+    }
+
+    /** The crosshair: previews (normal, on a target, charging), presets, the drawing grid for Custom, then every option. */
+    private void crosshairEditor(GuiCanvas c, dev.cobalmoon.core.modules.CrosshairModule ch) {
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(96), g = d(6), bw = (rw - 2 * g) / 3;
+        String[] cap = {"cobalmoon.crosshair.preview_normal", "cobalmoon.crosshair.preview_target", "cobalmoon.crosshair.preview_charging"};
+        if (!measuring) {
+            long now = System.nanoTime();
+            for (int i = 0; i < 3; i++) {
+                int bx = rx + i * (bw + g);
+                RoundRect.gradient(c, bx, cy, bw, bh, d(10), 0xE6243B2A, 0xE6141E26); // a grassy backdrop, like the game
+                RoundRect.ring(c, bx, cy, bw, bh, d(10), BORDER);
+                float k = Math.max(1f, gs * 1.5f);
+                c.push(bx + bw / 2f, cy + (bh - fs(11) - d(8)) / 2f, k);
+                try {
+                    ch.draw(c, 0, 0, i == 1, i == 2 ? (float) ((now / 1e9) % 1.0) : 1f, 0f, now);
+                } finally {
+                    c.pop();
+                }
+                String t = Tr.of(cap[i]);
+                int tw = Math.min(bw - d(8), c.uiWidth(t, fs(11), false));
+                c.uiText(Glass.ellipsize(c, t, bw - d(8), fs(11), false), bx + (bw - tw) / 2, cy + bh - fs(11) - d(6), fs(11), false, FAINT);
+            }
+        }
+        cy += bh + d(10);
+
+        section(c, Tr.of("cobalmoon.crosshair.presets"));
+        var presets = dev.cobalmoon.core.modules.CrosshairModule.Preset.values();
+        int ph = d(32);
+        for (int i = 0; i < presets.length; i++) {
+            var pr = presets[i];
+            int col = i % 3, bx = rx + col * (bw + g), w = col == 2 ? rw - 2 * (bw + g) : bw;
+            if (!measuring) Glass.button(c, bx, cy, w, ph, Tr.of("cobalmoon.crosshair.preset." + pr.name().toLowerCase(Locale.ROOT)), false, hover(bx, cy, w, ph), true, fs(12));
+            hit(bx, cy, w, ph, () -> { ch.apply(pr); modules.markDirty(ch); });
+            if (col == 2 || i == presets.length - 1) cy += ph + g;
+        }
+
+        if (ch.style() == dev.cobalmoon.core.modules.CrosshairModule.Style.CUSTOM) {
+            section(c, Tr.of("cobalmoon.crosshair.drawing"));
+            int n = dev.cobalmoon.core.modules.CrosshairModule.GRID;
+            int cell = Math.max(d(8), Math.min(d(16), (rw - d(20)) / n)), size = cell * n, gx = rx + (rw - size) / 2;
+            for (int y = 0; y < n; y++) {
+                for (int x = 0; x < n; x++) {
+                    int px = gx + x * cell, py = cy + y * cell;
+                    boolean on = ch.cell(x, y), mid = x == n / 2 && y == n / 2;
+                    if (!measuring) {
+                        c.fill(px, py, px + cell - 1, py + cell - 1, on ? 0xFF8FAEFF : mid ? 0x40FFC86B : hover(px, py, cell, cell) ? 0x30A9C1FF : 0x18A9C1FF);
+                    }
+                    int fx = x, fy = y;
+                    hit(px, py, cell, cell, () -> { ch.toggleCell(fx, fy); modules.markDirty(ch); });
+                }
+            }
+            cy += size + d(8);
+            infoRow(c, Tr.of("cobalmoon.crosshair.drawing_help"), FAINT);
+            buttonRow(c, Tr.of("cobalmoon.crosshair.clear"), false, () -> { ch.clearPattern(); modules.markDirty(ch); });
+        }
+        sectioned(c, ch, ch.sections(), "cobalmoon.crosshair.section.shape", "cobalmoon.crosshair.section.colour",
+                "cobalmoon.crosshair.section.target", "cobalmoon.crosshair.section.charge", "cobalmoon.crosshair.section.movement");
     }
 
     private void brandEditor(GuiCanvas c, dev.cobalmoon.core.modules.BrandHud bh) {

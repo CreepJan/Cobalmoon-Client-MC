@@ -25,7 +25,7 @@ public final class FreeLookBadge {
                     + Tr.of("cobalmoon.freelook.mode." + m.modeName().toLowerCase(Locale.ROOT));
             int size = Math.round(9 * gs), padX = Math.round(8 * gs), h = Math.round(16 * gs);
             int w = c.uiWidth(text, size, true) + padX * 2 + Math.round(10 * gs);
-            int x = Math.round(c.screenWidth() * gs / 2f - w / 2f), y = Math.round(6 * gs);
+            int x = Math.round(c.screenWidth() * gs / 2f - w / 2f), y = Math.round((dev.cobalmoon.core.modules.BrandHud.bottom() + 3) * gs);
             RoundRect.fill(c, x, y, w, h, h / 2, 0xB80C1530);
             RoundRect.ring(c, x, y, w, h, h / 2, 0x805B86FF);
             int dot = Math.max(3, Math.round(4 * gs));

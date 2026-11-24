@@ -108,13 +108,33 @@ public final class KeystrokesModule extends Module {
             }
         }
 
+        private dev.cobalmoon.api.hud.HudStyle keyFrom;
+        private dev.cobalmoon.api.hud.HudStyle keyStyle;
+
+        /**
+         * The appearance for one key: the HUD's, with corners that suit a small key and a lighter shadow (nine
+         * shadows would muddy the cluster); keys keep a box even in the minimal look, or presses could not show.
+         */
+        private dev.cobalmoon.api.hud.HudStyle keyStyle(dev.cobalmoon.api.hud.HudStyle s) {
+            if (s != keyFrom) {
+                var base = s.base() == dev.cobalmoon.api.hud.HudStyle.Base.MINIMAL ? dev.cobalmoon.api.hud.HudStyle.Base.SOFT_ROUNDED : s.base();
+                keyStyle = new dev.cobalmoon.api.hud.HudStyle(base, Math.min(s.radius(), s() / 3f), s.background(), s.border(),
+                        s.borderWidth(), s.shadow() * 0.5f, Math.min(s.shadowBlur(), 2f), s.text(), s.accent(), s.font(),
+                        s.textScale(), s.textShadow(), s.padding(), s.lineSpacing(), s.iconSize(), s.animate());
+                keyFrom = s;
+            }
+            return keyStyle;
+        }
+
         private void key(HudCanvas c, int x, int y, int w, int h, String text, float lvl, HudLayout l) {
             int bg = blend(l.backgroundColor, l.accentColor, lvl);
-            c.fill(x, y, x + w, y + h, bg);
+            if (c instanceof dev.cobalmoon.core.render.GuiCanvas g) dev.cobalmoon.core.render.Panels.box(g, x, y, w, h, keyStyle(c.style()), bg);
+            else c.fill(x, y, x + w, y + h, bg);
             if (text != null) {
                 int color = blend(l.textColor, DefaultTokens.ON_ACCENT, lvl);
-                String t = c.textWidth(text) > w - 2 ? text.substring(0, Math.max(1, Math.min(text.length(), 3))) : text;
-                c.centeredText(t, x + w / 2, y + (h - c.fontHeight()) / 2 + 1, color, l.shadow && lvl < 0.5f);
+                String t = c.styledWidth(text) > w - 2 ? text.substring(0, Math.max(1, Math.min(text.length(), 3))) : text;
+                int tw = c.styledWidth(t);
+                c.styledText(t, x + (w - tw) / 2, y + (h - c.lineHeight()) / 2 + 1, color, l.shadow && lvl < 0.5f);
             }
         }
     }

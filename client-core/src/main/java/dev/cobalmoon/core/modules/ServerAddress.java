@@ -111,15 +111,18 @@ public final class ServerAddress extends Module {
 
         private boolean withIcon(boolean preview) { return !preview && icon() != null; }
 
+        /** The icon beside one line of text: 9 units at the default icon size of 16. */
+        private int iconPx(HudCanvas c) { return Math.max(6, Math.round(c.style().iconSize() * 9 / 16f)); }
+
         @Override
         public int width(HudCanvas c, boolean preview) {
             String s = line(preview);
-            return c.textWidth(s == null ? "" : s) + PAD * 2 + (withIcon(preview) ? ICON_SIZE + GAP : 0);
+            return c.styledWidth(s == null ? "" : s) + c.style().padding() * 2 + (withIcon(preview) ? iconPx(c) + GAP : 0);
         }
 
         @Override
         public int height(HudCanvas c, boolean preview) {
-            return Math.max(c.fontHeight(), withIcon(preview) ? ICON_SIZE : 0) + PAD * 2;
+            return Math.max(c.lineHeight(), withIcon(preview) ? iconPx(c) : 0) + c.style().padding() * 2;
         }
 
         @Override
@@ -127,13 +130,14 @@ public final class ServerAddress extends Module {
             String s = line(preview);
             if (s == null) return;
             HudLayout l = layout();
-            int x = PAD;
+            int pad = c.style().padding(), h = height(c, preview), icon = iconPx(c);
+            int x = pad;
             String ic = preview ? null : icon();
             if (ic != null && c instanceof GuiCanvas g) {
-                g.image(ic, x, PAD + (c.fontHeight() - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE, 64, 64, 0xFFFFFFFF);
-                x += ICON_SIZE + GAP;
+                g.image(ic, x, (h - icon) / 2, icon, icon, 64, 64, 0xFFFFFFFF);
+                x += icon + GAP;
             }
-            c.text(s, x, PAD, l.textColor, l.shadow);
+            c.styledText(s, x, (h - c.lineHeight()) / 2, l.textColor, l.shadow);
         }
     }
 }

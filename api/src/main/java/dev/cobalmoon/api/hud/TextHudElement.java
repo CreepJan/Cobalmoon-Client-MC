@@ -12,6 +12,7 @@ import java.util.List;
  */
 public abstract class TextHudElement extends HudElement {
     public static final char LABEL_SEPARATOR = '\u0000';
+    /** The classic padding and line spacing (the appearance's own are used when drawing). */
     public static final int PADDING = 4;
     public static final int LINE_SPACING = 2;
 
@@ -38,30 +39,37 @@ public abstract class TextHudElement extends HudElement {
     @Override
     public int width(HudCanvas c, boolean preview) {
         int w = 0;
-        for (String l : lines(preview)) w = Math.max(w, c.textWidth(plain(l)));
-        return w + PADDING * 2;
+        for (String l : lines(preview)) w = Math.max(w, c.styledWidth(plain(l)));
+        return w + c.style().padding() * 2;
     }
 
     @Override
     public int height(HudCanvas c, boolean preview) {
         int n = Math.max(1, lines(preview).size());
-        return n * c.fontHeight() + (n - 1) * LINE_SPACING + PADDING * 2;
+        HudStyle s = c.style();
+        return n * c.lineHeight() + (n - 1) * s.lineSpacing() + s.padding() * 2;
     }
 
+    /**
+     * Draws the lines in the appearance's font, size and spacing (labels in the accent colour, values in the text
+     * colour, both taken from the layout, which the renderer fills from the appearance).
+     */
     @Override
     public void render(HudCanvas c, boolean preview) {
         HudLayout l = layout();
-        int y = PADDING;
+        HudStyle s = c.style();
+        int pad = s.padding(), y = pad;
+        boolean shadow = l.shadow;
         for (String line : lines(preview)) {
             int sep = line.indexOf(LABEL_SEPARATOR);
             if (sep >= 0) {
                 String label = line.substring(0, sep) + " ";
-                c.text(label, PADDING, y, l.accentColor, l.shadow);
-                c.text(line.substring(sep + 1), PADDING + c.textWidth(label), y, l.textColor, l.shadow);
+                c.styledText(label, pad, y, l.accentColor, shadow);
+                c.styledText(line.substring(sep + 1), pad + c.styledWidth(label), y, l.textColor, shadow);
             } else {
-                c.text(line, PADDING, y, l.textColor, l.shadow);
+                c.styledText(line, pad, y, l.textColor, shadow);
             }
-            y += c.fontHeight() + LINE_SPACING;
+            y += c.lineHeight() + s.lineSpacing();
         }
     }
 }

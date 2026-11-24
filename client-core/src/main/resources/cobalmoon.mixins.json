@@ -95,6 +95,7 @@
     "NameTagsInvoker",
     "BrandSpaceMixin",
     "BrandTabSpaceMixin",
+    "HitRegistrationMixin",
     "TotemAnimationMixin",
     "TotemHandMixin",
     "CustomFogMixin",

@@ -37,6 +37,24 @@ public final class HudLayout {
     public float rgbSpeed = 6f;
     public static final float MIN_RGB_SECONDS = 1f, MAX_RGB_SECONDS = 20f;
 
+    // ---- the element's own appearance (used only with customStyle; otherwise the shared HUD Appearance) ----
+    /** True: this element uses its own appearance below (and its own colours above) instead of the shared one. */
+    public boolean customStyle = false;
+    public HudStyle.Base styleBase = HudStyle.Base.COBALT_GLASS;
+    public float radius = 4f;
+    /** Edge colour with its opacity, and its width in screen pixels (0 = none). */
+    public int borderColor = 0x665B86FF;
+    public float borderWidth = 1f;
+    /** Shadow strength 0..1 and how far it spreads (GUI pixels). */
+    public float shadowStrength = 0.5f;
+    public float shadowBlur = 3f;
+    public HudStyle.Font font = HudStyle.Font.INTER_BOLD;
+    public float textScale = 1f;
+    public int padding = 4;
+    public int lineSpacing = 2;
+    public int iconSize = 16;
+    public boolean animate = true;
+
     public HudLayout(Anchor anchor, int offsetX, int offsetY) {
         this.anchor = anchor;
         this.offsetX = offsetX;
@@ -63,6 +81,57 @@ public final class HudLayout {
         rgb = o.rgb;
         rgbText = o.rgbText;
         rgbSpeed = o.rgbSpeed;
+        copyStyleFrom(o);
+    }
+
+    /** Copies only the appearance (not position, scale or RGB mode). */
+    public void copyStyleFrom(HudLayout o) {
+        customStyle = o.customStyle;
+        styleBase = o.styleBase;
+        radius = o.radius;
+        borderColor = o.borderColor;
+        borderWidth = o.borderWidth;
+        shadowStrength = o.shadowStrength;
+        shadowBlur = o.shadowBlur;
+        font = o.font;
+        textScale = o.textScale;
+        padding = o.padding;
+        lineSpacing = o.lineSpacing;
+        iconSize = o.iconSize;
+        animate = o.animate;
+        background = o.background;
+        backgroundColor = o.backgroundColor;
+        textColor = o.textColor;
+        accentColor = o.accentColor;
+        shadow = o.shadow;
+    }
+
+    /** Takes the values of an appearance as this element's own (when it starts overriding the shared one). */
+    public void setStyle(HudStyle s) {
+        styleBase = s.base();
+        radius = s.radius();
+        backgroundColor = s.background();
+        background = s.panel();
+        borderColor = s.border();
+        borderWidth = s.borderWidth();
+        shadowStrength = s.shadow();
+        shadowBlur = s.shadowBlur();
+        textColor = s.text();
+        accentColor = s.accent();
+        font = s.font();
+        textScale = s.textScale();
+        shadow = s.textShadow();
+        padding = s.padding();
+        lineSpacing = s.lineSpacing();
+        iconSize = s.iconSize();
+        animate = s.animate();
+    }
+
+    /** This element's own appearance (meaningful with {@link #customStyle}). */
+    public HudStyle ownStyle() {
+        HudStyle.Base base = background ? styleBase : HudStyle.Base.MINIMAL;
+        return new HudStyle(base, radius, backgroundColor, borderColor, borderWidth, shadowStrength, shadowBlur,
+                textColor, accentColor, font, textScale, shadow, padding, lineSpacing, iconSize, animate);
     }
 
     public void setRgbSpeed(float seconds) {
@@ -126,6 +195,19 @@ public final class HudLayout {
         m.put("rgb", rgb);
         m.put("rgbText", rgbText);
         m.put("rgbSpeed", rgbSpeed);
+        m.put("customStyle", customStyle);
+        m.put("styleBase", styleBase.name());
+        m.put("radius", radius);
+        m.put("borderColor", ColorSetting.toHex(borderColor));
+        m.put("borderWidth", borderWidth);
+        m.put("shadowStrength", shadowStrength);
+        m.put("shadowBlur", shadowBlur);
+        m.put("font", font.name());
+        m.put("textScale", textScale);
+        m.put("padding", padding);
+        m.put("lineSpacing", lineSpacing);
+        m.put("iconSize", iconSize);
+        m.put("animate", animate);
         return m;
     }
 
@@ -148,6 +230,34 @@ public final class HudLayout {
         if ((c = color(m.get("backgroundColor"))) != null) backgroundColor = c;
         if ((c = color(m.get("textColor"))) != null) textColor = c;
         if ((c = color(m.get("accentColor"))) != null) accentColor = DefaultTokens.migrateAccent(c);
+        if (m.get("customStyle") instanceof Boolean b) customStyle = b;
+        if (m.get("styleBase") instanceof String s) for (HudStyle.Base b : HudStyle.Base.values()) if (b.name().equals(s)) styleBase = b;
+        if (m.get("font") instanceof String s) for (HudStyle.Font f : HudStyle.Font.values()) if (f.name().equals(s)) font = f;
+        if (m.get("radius") instanceof Number n) radius = clampF(n.floatValue(), 0, 12);
+        if ((c = color(m.get("borderColor"))) != null) borderColor = c;
+        if (m.get("borderWidth") instanceof Number n) borderWidth = clampF(n.floatValue(), 0, 4);
+        if (m.get("shadowStrength") instanceof Number n) shadowStrength = clampF(n.floatValue(), 0, 1);
+        if (m.get("shadowBlur") instanceof Number n) shadowBlur = clampF(n.floatValue(), 0, 10);
+        if (m.get("textScale") instanceof Number n) textScale = clampF(n.floatValue(), 0.75f, 1.5f);
+        if (m.get("padding") instanceof Number n) padding = clamp(n.intValue(), 0, 12);
+        if (m.get("lineSpacing") instanceof Number n) lineSpacing = clamp(n.intValue(), 0, 10);
+        if (m.get("iconSize") instanceof Number n) iconSize = clamp(n.intValue(), 8, 32);
+        if (m.get("animate") instanceof Boolean b) animate = b;
+    }
+
+    /** Whether a saved layout predates the shared appearance (it has no "customStyle" entry). */
+    public static boolean savedBeforeAppearance(Map<?, ?> saved) {
+        return saved != null && !saved.containsKey("customStyle");
+    }
+
+    /** Whether the classic colours, panel or text shadow differ from {@code defaults}: the player changed them. */
+    public boolean classicLookDiffers(HudLayout defaults) {
+        return background != defaults.background || backgroundColor != defaults.backgroundColor
+                || textColor != defaults.textColor || accentColor != defaults.accentColor || shadow != defaults.shadow;
+    }
+
+    private static float clampF(float v, float lo, float hi) {
+        return Float.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v));
     }
 
     private static Integer color(Object o) {

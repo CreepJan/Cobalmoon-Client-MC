@@ -136,7 +136,12 @@ public final class MouseStrokes extends Module {
         @Override
         public void render(HudCanvas c, boolean preview) {
             int s = size.intValue(), half = s / 2;
-            c.fill(0, 0, s, s, background.get());
+            // its own background colour, in the HUD's panel look (rounded, edge, shadow)
+            if (c instanceof dev.cobalmoon.core.render.GuiCanvas g && c.style().base() != dev.cobalmoon.api.hud.HudStyle.Base.MINIMAL) {
+                dev.cobalmoon.core.render.Panels.box(g, 0, 0, s, s, c.style(), background.get());
+            } else {
+                c.fill(0, 0, s, s, background.get());
+            }
             int n;
             if (preview && count == 0) {
                 n = sampleTrail(System.nanoTime(), half);
