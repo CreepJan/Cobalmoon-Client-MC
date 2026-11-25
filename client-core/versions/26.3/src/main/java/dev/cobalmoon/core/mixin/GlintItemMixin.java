@@ -44,4 +44,27 @@ abstract class GlintItemMixin extends RenderTypeFeatureRenderer<ItemFeatureRende
         VertexConsumer glint = getVertexBuilder(GlintRender.type(hand));
         for (BakedQuad quad : submit.quads()) glint.putBakedQuad(submit.pose(), quad, quadInstance);
     }
+
+    /** Glow Outline: the copies of a first-person item, each moved by the shader (see GlowOutline). */
+    @org.spongepowered.asm.mixin.Unique
+    private final QuadInstance cobalmoon$glow = new QuadInstance();
+
+    @Inject(method = "prepareMainSubmit", at = @At("TAIL"))
+    private void cobalmoon$glowOutline(ItemFeatureRenderer.Submit submit, CallbackInfo ci) {
+        if (!dev.cobalmoon.core.glint.GlowOutline.itemActive(submit.displayContext())) return;
+        int[] copies = dev.cobalmoon.core.glint.GlowOutline.copies();
+        VertexConsumer glow = null;
+        net.minecraft.resources.Identifier last = null;
+        for (BakedQuad quad : submit.quads()) {
+            net.minecraft.resources.Identifier tex = quad.materialInfo().sprite().atlasLocation();
+            if (!tex.equals(last)) {
+                glow = getVertexBuilder(dev.cobalmoon.core.glint.GlowRender.type(tex));
+                last = tex;
+            }
+            for (int o : copies) {
+                cobalmoon$glow.setOverlayCoords(o);
+                glow.putBakedQuad(submit.pose(), quad, cobalmoon$glow);
+            }
+        }
+    }
 }

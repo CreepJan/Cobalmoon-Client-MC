@@ -43,5 +43,11 @@ abstract class GlintItemMixin {
         InteractionHand hand = CustomGlint.extraGlint(ctx);
         if (hand != null) consumer = VertexMultiConsumer.create(buffers.getBuffer(GlintRender.type(hand)), consumer);
         original.call(pose, consumer, quads, tint, light, overlay);
+        // Glow Outline: the copies of a first-person item, each moved by the shader (see GlowOutline)
+        if (!quads.isEmpty() && dev.cobalmoon.core.glint.GlowOutline.itemActive(ctx)
+                && quads.get(0) instanceof net.minecraft.client.renderer.block.model.BakedQuad first) {
+            VertexConsumer glow = buffers.getBuffer(dev.cobalmoon.core.glint.GlowRender.type(first.sprite().atlasLocation()));
+            for (int o : dev.cobalmoon.core.glint.GlowOutline.copies()) original.call(pose, glow, quads, tint, light, o);
+        }
     }
 }

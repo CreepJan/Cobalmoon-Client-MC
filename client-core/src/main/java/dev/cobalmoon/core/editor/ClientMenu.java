@@ -75,7 +75,7 @@ public final class ClientMenu {
             return switch (this) {
                 case MODULES -> true;
                 case HUD -> c == Category.HUD;
-                case VISUAL -> c == Category.VISUAL;
+                case VISUAL -> c == Category.VISUAL || m.id().equals("sky"); // Custom Skies: edited in Atmosphere
                 case COMBAT -> c == Category.COMBAT || c == Category.TRAINING;
                 case MOVEMENT -> c == Category.MOVEMENT;
                 case ATMOSPHERE -> c == Category.ATMOSPHERE && !m.id().equals("sky"); // the sky has its own tabs
@@ -171,6 +171,14 @@ public final class ClientMenu {
     public Module selectedModule() { return selected; }
 
     public void select(Module m) {
+        if (m instanceof Atmosphere) { // Custom Skies has its own editor (gallery, preview, panel) in Atmosphere
+            setPage(Page.ATMOSPHERE);
+            setAtmosphereTab("sky");
+            selected = null;
+            skyPanel = true;
+            jumpScroll("panel");
+            return;
+        }
         if (m != null) skyPanel = false;
         if (selected != m) elementIndex = 0;
         selected = m;
@@ -1097,11 +1105,7 @@ public final class ClientMenu {
                 c.image(SkyTextures.AURORA, x - w / 6, y + h / 10, w, Math.round(h * 0.62f), 256, 64, 0xD94DFFB8);
                 c.image(SkyTextures.AURORA, x + w / 5, y + h / 6, w, Math.round(h * 0.55f), 256, 64, 0xB39B73FF);
             }
-            if (p.featuredMoon() && cfg.moon) {
-                int gs = Math.round(h * 0.95f), ms = Math.round(h * 0.34f), mx = x + Math.round(w * 0.72f), my = y + Math.round(h * 0.34f);
-                c.image(SkyTextures.GLOW, mx - gs / 2, my - gs / 2, gs, gs, 128, 128, 0xB37396FF);
-                c.image(SkyTextures.MOON, mx - ms / 2, my - ms / 2, ms, ms, 128, 128, 0xFFFFFFFF);
-            }
+
             if (cfg.corona) {
                 int gs = Math.round(h * 1.1f), cs = Math.round(h * 0.62f), mx = x + w / 2, my = y + Math.round(h * 0.45f);
                 c.image(SkyTextures.GLOW, mx - gs / 2, my - gs / 2, gs, gs, 128, 128, 0x99FFB870);
@@ -1111,7 +1115,8 @@ public final class ClientMenu {
                 int gs = Math.round(h * 1.3f);
                 c.image(SkyTextures.GLOW, x + w / 2 - gs / 2, y + h - gs / 3, gs, gs, 128, 128, 0xCCFFC066);
             }
-            if (p == SkyPreset.VANILLA) {
+            skyPreviewMore(c, x, y, w, h, p, cfg);
+            if (p == SkyPreset.VANILLA || p == SkyPreset.VANILLA_ENHANCED) {
                 int gs = Math.round(h * 0.7f), ss = Math.max(4, h / 7), sx = x + Math.round(w * 0.75f), sy = y + Math.round(h * 0.3f);
                 c.image(SkyTextures.GLOW, sx - gs / 2, sy - gs / 2, gs, gs, 128, 128, 0x99FFF6C8);
                 c.fill(sx - ss / 2, sy - ss / 2, sx + ss / 2, sy + ss / 2, 0xFFFFF4C0);
@@ -1120,6 +1125,86 @@ public final class ClientMenu {
             c.endClip();
         }
         RoundRect.ring(c, x, y, w, h, r, 0x33FFFFFF);
+    }
+
+    private static int argbOf(float a, int rgb) {
+        return (Math.max(0, Math.min(255, Math.round(a * 255))) << 24) | (rgb & 0xFFFFFF);
+    }
+
+    /**
+     * The newer layers in a preview, moving like in game (slowly): the energy webs cross-fading and drifting, sparks,
+     * a meteor now and then, the moon by its style with its halo, the vanilla haze. Images still being made in the
+     * background simply appear when ready.
+     */
+    private void skyPreviewMore(GuiCanvas c, int x, int y, int w, int h, SkyPreset p, SkyConfig cfg) {
+        float t = (System.nanoTime() / 1e9f) * Math.max(0.1f, cfg.animationSpeed);
+        int prim = cfg.primary, sec = cfg.gradient ? cfg.secondary : cfg.primary;
+        if (cfg.haze && p.uses(SkyPreset.Element.HAZE) && SkyTextures.want(SkyTextures.HAZE)) {
+            c.imageRegion(SkyTextures.HAZE, x, y + h / 3, w, h - h / 3, 0, 0, 16, 64, 16, 64, argbOf(0.8f * cfg.opacity, prim));
+        }
+        if (cfg.filaments && p.uses(SkyPreset.Element.FILAMENTS)) {
+            boolean web = p == SkyPreset.ELECTRIC_WEB;
+            String[] cores = web ? new String[]{SkyTextures.WEB_A, SkyTextures.WEB_B} : new String[]{SkyTextures.PLASMA_A, SkyTextures.PLASMA_B};
+            String[] glows = web ? new String[]{SkyTextures.WEB_A_GLOW, SkyTextures.WEB_B_GLOW} : new String[]{SkyTextures.PLASMA_A_GLOW, SkyTextures.PLASMA_B_GLOW};
+            float mixAB = 0.2f + 0.6f * (0.5f + 0.5f * (float) Math.sin(t * 0.12));
+            int rw = Math.round(512 / (Math.max(0.4f, cfg.filamentDensity) * 1.4f)), rh = Math.round(rw * h / (float) w);
+            rh = Math.min(rh, 180);
+            for (int i = 0; i < 2; i++) {
+                if (!SkyTextures.want(cores[i]) | !SkyTextures.want(glows[i])) continue;
+                float weight = (i == 0 ? mixAB : 1 - mixAB) * cfg.opacity * Math.min(1f, cfg.intensity);
+                int u = Math.round((0.5f + 0.5f * (float) Math.sin(t * 0.03 * (i == 0 ? 1 : -1) + i)) * (512 - rw));
+                c.imageRegion(glows[i], x, y, w, h, u, 10, rw, rh, 512, 256, argbOf(Math.min(1f, 0.85f * weight * cfg.filamentBrightness), sec));
+                c.imageRegion(cores[i], x, y, w, h, u, 10, rw, rh, 512, 256,
+                        argbOf(Math.min(1f, weight * cfg.filamentBrightness), cfg.glow > 1.2f ? 0xFFFFFF : prim));
+            }
+        }
+        if (cfg.particles && p.uses(SkyPreset.Element.PARTICLES) && SkyTextures.want(SkyTextures.SPARK)) {
+            int n = Math.min(14, Math.round(8 * cfg.particleDensity));
+            for (int i = 0; i < n; i++) {
+                float life = 6f + (i % 4), age = (t + i * 1.9f) / life, ph = age - (float) Math.floor(age);
+                java.util.Random r = new java.util.Random((long) Math.floor(age) * 7919L + i * 104729L);
+                int s = Math.max(4, Math.round(h * (0.08f + r.nextFloat() * 0.08f)));
+                int sx = x + Math.round(r.nextFloat() * w), sy = y + Math.round(r.nextFloat() * h * 0.8f);
+                float a = (float) Math.sin(ph * Math.PI);
+                c.image(SkyTextures.SPARK, sx - s / 2, sy - s / 2, s, s, 64, 64, argbOf(a * a * cfg.opacity, r.nextBoolean() ? prim : sec));
+            }
+        }
+        if (cfg.meteors && p.uses(SkyPreset.Element.METEORS) && SkyTextures.want(SkyTextures.STREAK)) {
+            float slot = 4f / Math.max(0.2f, cfg.particleDensity), ph = (t % slot) / 1.2f;
+            if (ph <= 1f) {
+                java.util.Random r = new java.util.Random((long) Math.floor(t / slot) * 31L + 7);
+                int mw = Math.round(w * 0.35f), mh = Math.max(3, h / 12);
+                int mx = x + Math.round(w * (0.1f + r.nextFloat() * 0.5f) + ph * w * 0.25f), my = y + Math.round(h * (0.15f + r.nextFloat() * 0.3f) + ph * h * 0.15f);
+                c.image(SkyTextures.STREAK, mx, my, mw, mh, 128, 32, argbOf((float) Math.sin(ph * Math.PI), 0xFFFFFF));
+            }
+        }
+        if (p.featuredMoon() && (cfg.moon || cfg.halo)) {
+            int ms = Math.round(h * 0.34f * cfg.moonSize), mx = x + Math.round(w * (0.5f + cfg.moonAzimuth / 400f)),
+                    my = y + Math.round(h * (0.75f - cfg.moonElevation / 120f));
+            if (cfg.halo) {
+                int gs = Math.round(ms * 2.8f * cfg.haloSize);
+                c.image(SkyTextures.GLOW, mx - gs / 2, my - gs / 2, gs, gs, 128, 128, argbOf(0.7f * cfg.opacity, prim));
+            }
+            if (cfg.moon) {
+                switch (cfg.moonStyle) {
+                    case ECLIPSED -> {
+                        if (SkyTextures.want(SkyTextures.RING)) {
+                            int rs = Math.round(ms * 1.45f);
+                            c.image(SkyTextures.RING, mx - rs / 2, my - rs / 2, rs, rs, 256, 256, argbOf(1f, cfg.moonColor));
+                            if (p == SkyPreset.COBALMOON) {
+                                int ow = Math.round(ms * 2.9f), oh = Math.round(ms * 0.62f);
+                                c.image(SkyTextures.RING, mx - ow / 2, my - oh / 2, ow, oh, 256, 256, argbOf(0.6f, sec));
+                            }
+                        }
+                        c.image(SkyTextures.MOON, mx - ms / 2, my - ms / 2, ms, ms, 128, 128, 0xFF0C1226);
+                    }
+                    case CRESCENT -> {
+                        if (SkyTextures.want(SkyTextures.CRESCENT)) c.image(SkyTextures.CRESCENT, mx - ms / 2, my - ms / 2, ms, ms, 128, 128, argbOf(1f, cfg.moonColor));
+                    }
+                    default -> c.image(SkyTextures.MOON, mx - ms / 2, my - ms / 2, ms, ms, 128, 128, argbOf(1f, cfg.moonColor));
+                }
+            }
+        }
     }
 
     /** The contextual panel of the selected sky: layers, colours, motion and the preset actions. */
@@ -1172,50 +1257,7 @@ public final class ClientMenu {
         }
         cy += d(4);
 
-        section(c, Tr.of("cobalmoon.sky.layers"));
-        toggleRow(c, Tr.of("cobalmoon.sky.layer.stars"), cfg.stars, () -> { cfg.stars = !cfg.stars; atmo.save(); }, "sky.stars");
-        if (end) {
-            infoRow(c, Tr.of("cobalmoon.sky.end.no_moon_clouds"), FAINT);
-        } else {
-            toggleRow(c, Tr.of("cobalmoon.sky.layer.moon"), cfg.moon, () -> { cfg.moon = !cfg.moon; atmo.save(); }, "sky.moon");
-            toggleRow(c, Tr.of("cobalmoon.sky.layer.clouds"), cfg.clouds, () -> { cfg.clouds = !cfg.clouds; atmo.save(); }, "sky.clouds");
-        }
-        if (vanilla) {
-            infoRow(c, Tr.of("cobalmoon.sky.vanilla.layers"), FAINT);
-        } else {
-            toggleRow(c, Tr.of("cobalmoon.sky.layer.aurora"), cfg.aurora, () -> { cfg.aurora = !cfg.aurora; atmo.save(); }, "sky.aurora");
-            toggleRow(c, Tr.of("cobalmoon.sky.layer.nebula"), cfg.nebula, () -> { cfg.nebula = !cfg.nebula; atmo.save(); }, "sky.nebula");
-            toggleRow(c, Tr.of("cobalmoon.sky.layer.corona"), cfg.corona, () -> { cfg.corona = !cfg.corona; atmo.save(); }, "sky.corona");
-        }
-        toggleRow(c, Tr.of("cobalmoon.sky.layer.fog"), cfg.fog, () -> { cfg.fog = !cfg.fog; atmo.save(); }, "sky.fog");
-
-        section(c, Tr.of("cobalmoon.sky.colors"));
-        if (vanilla) {
-            infoRow(c, Tr.of("cobalmoon.sky.vanilla.colors"), FAINT);
-        } else if (end) {
-            infoRow(c, Tr.of("cobalmoon.sky.end.colors"), FAINT);
-        } else {
-            colorRow(c, Tr.of("cobalmoon.sky.color.sky"), () -> 0xFF000000 | cfg.skyColor, v -> cfg.skyColor = v & 0xFFFFFF);
-            colorRow(c, Tr.of("cobalmoon.sky.color.horizon"), () -> 0xFF000000 | cfg.horizonColor, v -> cfg.horizonColor = v & 0xFFFFFF);
-        }
-
-        section(c, Tr.of("cobalmoon.sky.tuning"));
-        if (!vanilla && !end) {
-            sliderRow(c, Tr.of("cobalmoon.sky.light"), Math.round(cfg.skyLight * 100) + "%", (cfg.skyLight - 0.05) / 0.95,
-                    f -> { cfg.skyLight = 0.05f + (float) f * 0.95f; atmo.save(); });
-        }
-        if (!vanilla) {
-            sliderRow(c, Tr.of("cobalmoon.sky.intensity"), Math.round(cfg.intensity * 100) + "%", cfg.intensity / 1.5,
-                    f -> { cfg.intensity = (float) f * 1.5f; atmo.save(); });
-            sliderRow(c, Tr.of("cobalmoon.sky.speed"), String.format(Locale.ROOT, "x%.1f", cfg.animationSpeed), cfg.animationSpeed / 3.0,
-                    f -> { cfg.animationSpeed = (float) f * 3f; atmo.save(); });
-            if (!st.animations) infoRow(c, Tr.of("cobalmoon.sky.speed.off"), FAINT);
-            sliderRow(c, Tr.of("cobalmoon.sky.depth"), Math.round(cfg.depth * 100) + "%", cfg.depth,
-                    f -> { cfg.depth = (float) f; atmo.save(); });
-            if (!st.depth3d) infoRow(c, Tr.of("cobalmoon.sky.depth.off"), FAINT);
-        }
-        if (cfg.fog) sliderRow(c, Tr.of("cobalmoon.sky.fog_density"), String.format(Locale.ROOT, "x%.2f", cfg.fogDensity),
-                (cfg.fogDensity - 0.25) / 2.25, f -> { cfg.fogDensity = 0.25f + (float) f * 2.25f; atmo.save(); });
+        skyPanelBody(c, atmo, st, cfg, base, vanilla, end);
         infoRow(c, Tr.of("cobalmoon.sky.quality.now", Tr.of(st.quality.key())), FAINT);
         cy += d(6);
         endScroll(c, "panel", cy - start, ty, fy - ty - d(6), x + w - d(6));
@@ -1251,6 +1293,153 @@ public final class ClientMenu {
             atmo.save();
             atmoStatus = Tr.of("cobalmoon.sky.saved", saved.name());
         });
+    }
+
+    /** A slider for a float of the sky: label, shown value, range and how to store it. */
+    private void skySlider(GuiCanvas c, Atmosphere atmo, String key, String value, float v, float min, float max,
+                           java.util.function.Consumer<Float> set) {
+        sliderRow(c, Tr.of(key), value, (v - min) / (max - min), f -> {
+            set.accept(min + (float) f * (max - min));
+            atmo.save();
+        });
+    }
+
+    private static String pct(float v) { return Math.round(v * 100) + "%"; }
+
+    private static String hour(float h) {
+        int m = Math.round(h * 60) % (24 * 60);
+        return String.format(Locale.ROOT, "%02d:%02d", m / 60, m % 60);
+    }
+
+    /**
+     * Custom Skies' controls for the selected sky. Only what changes it is shown: a preset's own elements, the moon
+     * when it has one, the filaments in Electric Web and Amber Plasma, and so on.
+     */
+    private void skyPanelBody(GuiCanvas c, Atmosphere atmo, AtmosphereState st, SkyConfig cfg, SkyPreset base, boolean vanilla, boolean end) {
+        if (Atmosphere.pausedByShaders()) noteBox(c, Tr.of("cobalmoon.sky.shaders_paused"), WARN);
+
+        // when
+        if (!vanilla) {
+            section(c, Tr.of("cobalmoon.sky.section.when"));
+            var whens = SkyConfig.When.values();
+            enumRow(c, Tr.of("cobalmoon.sky.when"), Tr.of("cobalmoon.sky.when." + cfg.when.name().toLowerCase(Locale.ROOT)), dir -> {
+                cfg.when = whens[Math.floorMod(cfg.when.ordinal() + dir, whens.length)];
+                atmo.save();
+            });
+            if (cfg.when == SkyConfig.When.HOURS) {
+                skySlider(c, atmo, "cobalmoon.sky.from_hour", hour(cfg.fromHour), cfg.fromHour, 0, 24, v -> cfg.fromHour = Math.round(v * 2) / 2f);
+                skySlider(c, atmo, "cobalmoon.sky.to_hour", hour(cfg.toHour), cfg.toHour, 0, 24, v -> cfg.toHour = Math.round(v * 2) / 2f);
+            }
+            if (cfg.when != SkyConfig.When.ALWAYS) infoRow(c, Tr.of("cobalmoon.sky.when.note"), FAINT);
+        }
+
+        // elements: only this sky's own
+        section(c, Tr.of("cobalmoon.sky.layers"));
+        for (SkyPreset.Element el : SkyPreset.Element.values()) {
+            if (!base.uses(el)) continue;
+            if (end && (el == SkyPreset.Element.MOON || el == SkyPreset.Element.CLOUDS || el == SkyPreset.Element.HAZE)) continue;
+            toggleRow(c, Tr.of(el.key()), elementOn(cfg, el), () -> { setElement(cfg, el, !elementOn(cfg, el)); atmo.save(); }, "sky.el." + el);
+        }
+        if (end) infoRow(c, Tr.of("cobalmoon.sky.end.no_moon_clouds"), FAINT);
+        if (Atmosphere.fogOwnedByCustomFog() && !end) {
+            infoRow(c, Tr.of("cobalmoon.sky.fog_by_custom_fog"), FAINT);
+        } else {
+            toggleRow(c, Tr.of("cobalmoon.sky.layer.fog"), cfg.fog, () -> { cfg.fog = !cfg.fog; atmo.save(); }, "sky.fog");
+        }
+
+        // colours
+        section(c, Tr.of("cobalmoon.sky.colors"));
+        if (vanilla) {
+            infoRow(c, Tr.of("cobalmoon.sky.vanilla.colors"), FAINT);
+        } else {
+            if (!end && !base.keepsVanillaSky()) {
+                colorRow(c, Tr.of("cobalmoon.sky.color.sky"), () -> 0xFF000000 | cfg.skyColor, v -> cfg.skyColor = v & 0xFFFFFF);
+                colorRow(c, Tr.of("cobalmoon.sky.color.horizon"), () -> 0xFF000000 | cfg.horizonColor, v -> cfg.horizonColor = v & 0xFFFFFF);
+            }
+            if (base.usesEffectColors()) {
+                colorRow(c, Tr.of("cobalmoon.sky.color.primary"), () -> 0xFF000000 | cfg.primary, v -> cfg.primary = v & 0xFFFFFF);
+                toggleRow(c, Tr.of("cobalmoon.sky.gradient"), cfg.gradient, () -> { cfg.gradient = !cfg.gradient; atmo.save(); }, "sky.gradient");
+                if (cfg.gradient) colorRow(c, Tr.of("cobalmoon.sky.color.secondary"), () -> 0xFF000000 | cfg.secondary, v -> cfg.secondary = v & 0xFFFFFF);
+            }
+        }
+
+        if (!vanilla) {
+            // the look of the effects
+            section(c, Tr.of("cobalmoon.sky.section.effect"));
+            skySlider(c, atmo, "cobalmoon.sky.intensity", pct(cfg.intensity), cfg.intensity, 0, 1.5f, v -> cfg.intensity = v);
+            skySlider(c, atmo, "cobalmoon.sky.glow", pct(cfg.glow), cfg.glow, 0, 2, v -> cfg.glow = v);
+            skySlider(c, atmo, "cobalmoon.sky.opacity", pct(cfg.opacity), cfg.opacity, 0.1f, 1, v -> cfg.opacity = v);
+            if (!end && !base.keepsVanillaSky()) {
+                skySlider(c, atmo, "cobalmoon.sky.light", pct(cfg.skyLight), cfg.skyLight, 0.05f, 1, v -> cfg.skyLight = v);
+                if (dev.cobalmoon.core.modules.CustomBrightness.module() != null && dev.cobalmoon.core.modules.CustomBrightness.module().isEnabled()) {
+                    infoRow(c, Tr.of("cobalmoon.sky.light.brightness_note"), FAINT);
+                }
+            }
+            if ((cfg.particles && base.uses(SkyPreset.Element.PARTICLES)) || (cfg.meteors && base.uses(SkyPreset.Element.METEORS))) {
+                skySlider(c, atmo, base.uses(SkyPreset.Element.METEORS) && !base.uses(SkyPreset.Element.PARTICLES)
+                                ? "cobalmoon.sky.meteor_rate" : "cobalmoon.sky.particle_density",
+                        pct(cfg.particleDensity), cfg.particleDensity, 0, 2, v -> cfg.particleDensity = v);
+            }
+
+            // motion
+            section(c, Tr.of("cobalmoon.sky.section.motion"));
+            skySlider(c, atmo, "cobalmoon.sky.speed", String.format(Locale.ROOT, "x%.1f", cfg.animationSpeed), cfg.animationSpeed, 0, 3, v -> cfg.animationSpeed = v);
+            if (!st.animations) infoRow(c, Tr.of("cobalmoon.sky.speed.off"), FAINT);
+            skySlider(c, atmo, "cobalmoon.sky.rotation", String.format(Locale.ROOT, "x%.1f", cfg.rotation), cfg.rotation, 0, 3, v -> cfg.rotation = v);
+            skySlider(c, atmo, "cobalmoon.sky.depth", pct(cfg.depth), cfg.depth, 0, 1, v -> cfg.depth = v);
+            if (!st.depth3d) infoRow(c, Tr.of("cobalmoon.sky.depth.off"), FAINT);
+
+            if (cfg.stars && base.uses(SkyPreset.Element.STARS)) {
+                section(c, Tr.of("cobalmoon.sky.section.stars"));
+                skySlider(c, atmo, "cobalmoon.sky.star_count", pct(cfg.starCount), cfg.starCount, 0, 2, v -> cfg.starCount = v);
+                if (!base.keepsVanillaSky()) skySlider(c, atmo, "cobalmoon.sky.star_size", String.format(Locale.ROOT, "x%.1f", cfg.starSize), cfg.starSize, 0.5f, 2, v -> cfg.starSize = v);
+                skySlider(c, atmo, "cobalmoon.sky.star_brightness", pct(cfg.starBrightness), cfg.starBrightness, 0, 2, v -> cfg.starBrightness = v);
+            }
+            boolean ownMoon = base.featuredMoon() && !end;
+            if (ownMoon && (cfg.moon || cfg.halo)) {
+                section(c, Tr.of("cobalmoon.sky.section.moon"));
+                if (cfg.moon) {
+                    var styles = SkyPreset.MoonStyle.values();
+                    enumRow(c, Tr.of("cobalmoon.sky.moon_style"), Tr.of(cfg.moonStyle.key()), dir -> {
+                        cfg.moonStyle = styles[Math.floorMod(cfg.moonStyle.ordinal() + dir, styles.length)];
+                        atmo.save();
+                    });
+                    colorRow(c, Tr.of("cobalmoon.sky.moon_color"), () -> 0xFF000000 | cfg.moonColor, v -> cfg.moonColor = v & 0xFFFFFF);
+                }
+                skySlider(c, atmo, "cobalmoon.sky.moon_size", String.format(Locale.ROOT, "x%.2f", cfg.moonSize), cfg.moonSize, 0.5f, 2.5f, v -> cfg.moonSize = v);
+                skySlider(c, atmo, "cobalmoon.sky.moon_azimuth", Math.round(cfg.moonAzimuth) + "°", cfg.moonAzimuth, -180, 180, v -> cfg.moonAzimuth = Math.round(v));
+                skySlider(c, atmo, "cobalmoon.sky.moon_elevation", Math.round(cfg.moonElevation) + "°", cfg.moonElevation, 8, 85, v -> cfg.moonElevation = Math.round(v));
+            }
+            if (cfg.halo && base.uses(SkyPreset.Element.HALO)) {
+                if (!ownMoon) section(c, Tr.of("cobalmoon.sky.layer.halo"));
+                skySlider(c, atmo, "cobalmoon.sky.halo_size", String.format(Locale.ROOT, "x%.2f", cfg.haloSize), cfg.haloSize, 0.5f, 2, v -> cfg.haloSize = v);
+            }
+            if (cfg.filaments && base.uses(SkyPreset.Element.FILAMENTS)) {
+                section(c, Tr.of("cobalmoon.sky.section.filaments"));
+                skySlider(c, atmo, "cobalmoon.sky.filament_density", pct(cfg.filamentDensity), cfg.filamentDensity, 0.4f, 2, v -> cfg.filamentDensity = v);
+                skySlider(c, atmo, "cobalmoon.sky.filament_brightness", pct(cfg.filamentBrightness), cfg.filamentBrightness, 0, 2, v -> cfg.filamentBrightness = v);
+            }
+        }
+        if (cfg.fog && !(Atmosphere.fogOwnedByCustomFog() && !end)) {
+            section(c, Tr.of("cobalmoon.sky.layer.fog"));
+            skySlider(c, atmo, "cobalmoon.sky.fog_density", String.format(Locale.ROOT, "x%.2f", cfg.fogDensity), cfg.fogDensity, 0.25f, 2.5f, v -> cfg.fogDensity = v);
+        }
+    }
+
+    private static boolean elementOn(SkyConfig c, SkyPreset.Element e) {
+        return switch (e) {
+            case STARS -> c.stars; case MOON -> c.moon; case CLOUDS -> c.clouds; case AURORA -> c.aurora; case NEBULA -> c.nebula;
+            case CORONA -> c.corona; case PARTICLES -> c.particles; case HALO -> c.halo; case FILAMENTS -> c.filaments;
+            case METEORS -> c.meteors; case HAZE -> c.haze;
+        };
+    }
+
+    private static void setElement(SkyConfig c, SkyPreset.Element e, boolean v) {
+        switch (e) {
+            case STARS -> c.stars = v; case MOON -> c.moon = v; case CLOUDS -> c.clouds = v; case AURORA -> c.aurora = v; case NEBULA -> c.nebula = v;
+            case CORONA -> c.corona = v; case PARTICLES -> c.particles = v; case HALO -> c.halo = v; case FILAMENTS -> c.filaments = v;
+            case METEORS -> c.meteors = v; case HAZE -> c.haze = v;
+        }
     }
 
     // ---- settings page --------------------------------------------------------------------
@@ -4825,7 +5014,36 @@ public final class ClientMenu {
                 });
         var h = g.hand(glintHand);
         settingRow(c, h.enabled, g);
-        if (!h.enabled.get()) return;
+        if (h.enabled.get()) glintHandBody(c, g, h);
+        glowBody(c, g);
+    }
+
+    /** Glow Outline: its own switches and look, and a reset that leaves the glint alone. */
+    private void glowBody(GuiCanvas c, dev.cobalmoon.core.modules.CustomGlint g) {
+        var o = g.glow;
+        section(c, Tr.of("cobalmoon.glow.title"));
+        infoRow(c, Tr.of("cobalmoon.glow.help"), MUTED);
+        settingRow(c, o.arm, g);
+        settingRow(c, o.item, g);
+        if (o.any()) {
+            settingRow(c, o.color, g);
+            hexRow(c, Tr.of("cobalmoon.overlay.hex"), o.color, "glow.hex", o.color::get);
+            settingRow(c, o.thickness, g);
+            settingRow(c, o.intensity, g);
+            settingRow(c, o.softness, g);
+            settingRow(c, o.opacity, g);
+            settingRow(c, o.pulse, g);
+            if (o.pulse.get()) settingRow(c, o.pulseSpeed, g);
+            if (g.blockedByShaders()) noteBox(c, Tr.of("cobalmoon.glow.shaders"), WARN);
+            else if (!g.isEnabled()) noteBox(c, Tr.of("cobalmoon.glow.module_off"), WARN);
+        }
+        buttonRow(c, Tr.of("cobalmoon.glow.reset"), false, () -> {
+            o.reset();
+            modules.markDirty(g);
+        });
+    }
+
+    private void glintHandBody(GuiCanvas c, dev.cobalmoon.core.modules.CustomGlint g, dev.cobalmoon.core.modules.CustomGlint.Hand h) {
         section(c, Tr.of("cobalmoon.attack.appearance"));
         settingRow(c, h.style, g);
         String hk = glintHand == InteractionHand.MAIN_HAND ? "main" : "off";
@@ -4946,11 +5164,15 @@ public final class ClientMenu {
 
     /** For text-like fields (the hex colour): receives the raw text instead of a number. */
     private java.util.function.Consumer<String> numRawCommit;
+    /** For wide number settings: the typed value as a double (a float would lose digits). */
+    private java.util.function.Consumer<Double> numDouble;
 
     private void commitNumber() {
         if (numKey == null) return;
         var commit = numCommit;
         var raw = numRawCommit;
+        var dbl = numDouble;
+        numDouble = null;
         String s = raw != null ? numBuf.toString().trim() : numBuf.toString().replace(',', '.').trim();
         numKey = null;
         numCommit = null;
@@ -4961,7 +5183,9 @@ public final class ClientMenu {
             return;
         }
         try {
-            if (!s.isEmpty() && !s.equals("-") && !s.equals(".")) commit.accept(Float.parseFloat(s));
+            if (s.isEmpty() || s.equals("-") || s.equals(".")) return;
+            if (dbl != null) dbl.accept(Double.parseDouble(s));
+            else commit.accept(Float.parseFloat(s));
         } catch (NumberFormatException ignored) {
             // not a number: keep the old value
         }
@@ -5342,6 +5566,8 @@ public final class ClientMenu {
             infoRow(c, info.text(), MUTED);
         } else if (s instanceof BooleanSetting b) {
             toggleRow(c, label, b.get(), () -> { b.toggle(); changed.run(); }, b);
+        } else if (s instanceof NumberSetting n && wide(n)) {
+            wideNumberRow(c, label, n, changed);
         } else if (s instanceof NumberSetting n) {
             sliderRow(c, label, formatNumber(n), n.fraction(), f -> { n.setFraction(f); changed.run(); });
         } else if (s instanceof ColorSetting col) {
@@ -5359,8 +5585,63 @@ public final class ClientMenu {
         return Tr.of(e.label(e.get()));
     }
 
+    /** A number whose range is too wide for a plain slider (Larp values): a log slider and a typed field. */
+    static boolean wide(NumberSetting n) {
+        return n.min() >= 0 && (n.max() - n.min()) / Math.max(1e-9, n.step()) > 100_000;
+    }
+
+    /** Slider position to value on a logarithmic scale: 1, 10, 100... are evenly spaced. Tested. */
+    static double logValue(double f, double min, double max) {
+        double span = Math.log10(max - min + 1);
+        return min + Math.pow(10, Math.max(0, Math.min(1, f)) * span) - 1;
+    }
+
+    static double logFraction(double v, double min, double max) {
+        return Math.log10(Math.max(0, v - min) + 1) / Math.log10(max - min + 1);
+    }
+
+    private void wideNumberRow(GuiCanvas c, String label, NumberSetting n, Runnable changed) {
+        int h = d(54);
+        String key = "setting." + System.identityHashCode(n);
+        boolean focused = key.equals(numKey);
+        String shown = focused ? numBuf.toString() : formatNumber(n);
+        int fw = Math.min(rw / 2, Math.max(d(96), c.uiWidth(shown, fs(12), true) + d(24))), fh = d(26), fx = rx + rw - fw, fy = cy + d(2);
+        text(c, Glass.ellipsize(c, label, rw - fw - d(10), fs(13), false), rx, cy + d(6), fs(13), false, TEXT);
+        boolean fhov = hover(fx, fy, fw, fh);
+        if (!measuring) {
+            RoundRect.fill(c, fx, fy, fw, fh, d(7), FIELD);
+            RoundRect.ring(c, fx, fy, fw, fh, d(7), focused ? COBALT_SOFT : fhov ? BORDER_STRONG : BORDER);
+            String v = Glass.ellipsize(c, shown, fw - d(16), fs(12), true);
+            int tw = c.uiWidth(v, fs(12), true);
+            c.uiText(v, fx + fw - d(8) - tw, fy + (fh - fs(12)) / 2, fs(12), true, focused ? TEXT : SKY);
+            if (focused && (System.currentTimeMillis() / 530) % 2 == 0) {
+                c.fill(fx + fw - d(6), fy + (fh - fs(12)) / 2, fx + fw - d(6) + Math.max(1, d(1.5f)), fy + (fh + fs(12)) / 2 + d(2), SKY);
+            }
+        }
+        hit(fx, fy, fw, fh, () -> {
+            commitNumber();
+            numKey = key;
+            numBuf.setLength(0);
+            numBuf.append(formatNumber(n));
+            numDouble = v -> { n.set(v); changed.run(); };
+            searchFocused = false;
+            textFocus = null;
+        });
+        int sy = cy + d(30), sh = d(18), kx = d(8);
+        boolean shov = hover(rx, sy - d(4), rw, sh + d(8));
+        if (!measuring) Glass.slider(c, rx + kx, sy, rw - 2 * kx, sh, logFraction(n.get(), n.min(), n.max()),
+                shov || (sliding != null && sliding.y == clippedY(sy - d(4))));
+        slideHit(rx, sy - d(4), rw, sh + d(8), rx + kx, rw - 2 * kx, f -> {
+            double v = logValue(f, n.min(), n.max());
+            double mag = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 1)); // two significant digits
+            n.set(Math.round(v / mag) * mag);
+            changed.run();
+        });
+        cy += h;
+    }
+
     private static String formatNumber(NumberSetting n) {
-        if (n.step() >= 1) return String.valueOf(n.intValue());
+        if (n.step() >= 1) return String.valueOf(Math.round(n.get()));
         if (n.step() >= 0.1) return String.format(Locale.ROOT, "%.1f", n.get());
         return String.format(Locale.ROOT, "%.2f", n.get());
     }
@@ -5668,7 +5949,7 @@ public final class ClientMenu {
         }
         if (numKey != null) {
             if (key == KEY_RETURN) commitNumber();
-            else if (key == KEY_ESCAPE) { numKey = null; numCommit = null; numRawCommit = null; numText = false; }
+            else if (key == KEY_ESCAPE) { numKey = null; numCommit = null; numRawCommit = null; numDouble = null; numText = false; }
             else if (key == KEY_BACKSPACE && !numBuf.isEmpty()) numBuf.setLength(numBuf.length() - 1);
             return true;
         }
@@ -5743,7 +6024,7 @@ public final class ClientMenu {
                 } else if (numRawCommit != null) { // hex colour: 0-9, a-f and a leading #
                     boolean hex = Character.digit(ch, 16) >= 0 || (ch == '#' && numBuf.isEmpty());
                     if (hex && numBuf.length() < 7) numBuf.append(Character.toUpperCase(ch));
-                } else if ((Character.isDigit(ch) || ch == '.' || ch == ',' || (ch == '-' && numBuf.isEmpty())) && numBuf.length() < 10) {
+                } else if ((Character.isDigit(ch) || ch == '.' || ch == ',' || (ch == '-' && numBuf.isEmpty())) && numBuf.length() < (numDouble != null ? 18 : 10)) {
                     numBuf.append(ch);
                 }
             }

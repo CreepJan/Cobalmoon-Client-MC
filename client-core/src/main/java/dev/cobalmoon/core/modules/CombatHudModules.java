@@ -26,7 +26,7 @@ public final class CombatHudModules {
 
     /** Latency to the server, from the tab list. */
     public static final class Ping extends Module {
-        private final LarpValue larp = new LarpValue(this::setting, 0, 999, 1, 20, 15, 25);
+        private final LarpValue larp = new LarpValue(this::setting, 0, LarpValue.NO_LIMIT, 1, 20, 15, 25);
 
         public Ping() {
             super("ping", "cobalmoon.module.ping", "cobalmoon.module.ping.desc", Category.HUD);

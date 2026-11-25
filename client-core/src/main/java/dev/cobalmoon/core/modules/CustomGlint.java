@@ -87,6 +87,8 @@ public final class CustomGlint extends Module {
     private final BooleanSetting enchantedOnly, allItems, shaderSafe;
     private final Map<SwingAnimations.ItemKind, BooleanSetting> kinds = new EnumMap<>(SwingAnimations.ItemKind.class);
     public final Hand main, off;
+    /** Glow Outline: its own settings, separate from the enchantment glint. */
+    public final dev.cobalmoon.core.glint.GlowOutline glow;
 
     private static volatile CustomGlint instance;
     private static long drawn;
@@ -116,6 +118,9 @@ public final class CustomGlint extends Module {
         kinds.values().forEach(b -> b.setHidden(allItems.get()));
         main = new Hand(InteractionHand.MAIN_HAND, "main_");
         off = new Hand(InteractionHand.OFF_HAND, "off_");
+        glow = new dev.cobalmoon.core.glint.GlowOutline(new dev.cobalmoon.core.glint.GlowOutline.Registrar() {
+            @Override public <S extends Setting<?>> S add(S s) { return setting(s); }
+        });
         instance = this;
     }
 
@@ -131,6 +136,9 @@ public final class CustomGlint extends Module {
         return stack.is(net.minecraft.world.item.Items.POTION) || stack.is(net.minecraft.world.item.Items.SPLASH_POTION)
                 || stack.is(net.minecraft.world.item.Items.LINGERING_POTION);
     }
+
+    /** True while a shader pack runs and "leave shader packs alone" is on: then nothing of ours is drawn. */
+    public boolean blockedByShaders() { return shaderSafe.get() && GlintRender.shaderPackInUse(); }
 
     public Hand hand(InteractionHand h) { return h == InteractionHand.MAIN_HAND ? main : off; }
 

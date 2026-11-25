@@ -18,14 +18,104 @@ import java.util.Random;
 public final class SkyTextures {
     public static final String STARS = "sky/stars", NEBULA = "sky/nebula", AURORA = "sky/aurora",
             GLOW = "sky/glow", MOON = "sky/moon", CORONA = "sky/corona";
+    /** The newer images ({@link SkyArt}), made in the background the first time a sky needs them. */
+    public static final String WEB_A = "sky/web_a", WEB_A_GLOW = "sky/web_a_glow", WEB_B = "sky/web_b", WEB_B_GLOW = "sky/web_b_glow",
+            PLASMA_A = "sky/plasma_a", PLASMA_A_GLOW = "sky/plasma_a_glow", PLASMA_B = "sky/plasma_b", PLASMA_B_GLOW = "sky/plasma_b_glow",
+            SPARK = "sky/spark", STREAK = "sky/streak", RING = "sky/ring", CRESCENT = "sky/crescent", HAZE = "sky/haze",
+            STARS_SPARSE = "sky/stars_sparse";
     private static boolean made;
+
+    /** A finished image waiting to be handed to the GPU. */
+    private record Painted(String path, int w, int h, int[] argb) {}
+
+    private static final java.util.Set<String> requested = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.Queue<Painted> painted = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /** When each background image became available (nanoTime), for its fade-in. */
+    private static final java.util.Map<String, Long> readySince = new java.util.concurrent.ConcurrentHashMap<>();
+    private static java.util.concurrent.ExecutorService painter;
+
+    /**
+     * Whether a background image can be drawn; the first call starts painting it. Never touches the GPU, so it is
+     * safe inside a render pass.
+     */
+    public static boolean want(String path) {
+        if (readySince.containsKey(path)) return true;
+        if (requested.add(path)) {
+            if (painter == null) {
+                painter = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                    Thread th = new Thread(r, "Cobalmoon sky painter");
+                    th.setDaemon(true);
+                    th.setPriority(Thread.MIN_PRIORITY);
+                    return th;
+                });
+            }
+            painter.execute(() -> {
+                try {
+                    painted.add(paint(path));
+                } catch (RuntimeException e) {
+                    dev.cobalmoon.core.CobalmoonClient.LOG.warn("Custom Skies: could not paint {}", path, e);
+                }
+            });
+        }
+        return false;
+    }
+
+    /** 0..1 over the first 0.6 s after an image became available: new layers fade in instead of popping. */
+    public static float fadeIn(String path) {
+        Long since = readySince.get(path);
+        if (since == null) return 0f;
+        return Math.min(1f, (System.nanoTime() - since) / 600_000_000f);
+    }
+
+    private static Painted paint(String path) {
+        return switch (path) {
+            case WEB_A -> new Painted(path, 512, 256, SkyArt.web(512, 256, 101, true));
+            case WEB_A_GLOW -> new Painted(path, 512, 256, SkyArt.web(512, 256, 101, false));
+            case WEB_B -> new Painted(path, 512, 256, SkyArt.web(512, 256, 202, true));
+            case WEB_B_GLOW -> new Painted(path, 512, 256, SkyArt.web(512, 256, 202, false));
+            case PLASMA_A -> new Painted(path, 512, 256, SkyArt.plasma(512, 256, 303, true));
+            case PLASMA_A_GLOW -> new Painted(path, 512, 256, SkyArt.plasma(512, 256, 303, false));
+            case PLASMA_B -> new Painted(path, 512, 256, SkyArt.plasma(512, 256, 404, true));
+            case PLASMA_B_GLOW -> new Painted(path, 512, 256, SkyArt.plasma(512, 256, 404, false));
+            case SPARK -> new Painted(path, 64, 64, SkyArt.spark(64));
+            case STREAK -> new Painted(path, 128, 32, SkyArt.streak(128, 32));
+            case RING -> new Painted(path, 256, 256, SkyArt.ring(256));
+            case CRESCENT -> new Painted(path, 128, 128, SkyArt.crescent(128));
+            case HAZE -> new Painted(path, 16, 64, SkyArt.haze(16, 64));
+            case STARS_SPARSE -> new Painted(path, 256, 256, SkyArt.sparseStars(256, 17));
+            default -> throw new IllegalArgumentException(path);
+        };
+    }
+
+    /**
+     * Frees every sky image (Custom Skies turned off): they are made again the next time a sky needs them, so
+     * nothing of it stays in memory meanwhile. Runs on the render thread.
+     */
+    public static void release() {
+        Minecraft mc = Minecraft.getInstance();
+        mc.execute(() -> {
+            var tm = mc.getTextureManager();
+            for (String p : java.util.List.of(STARS, NEBULA, AURORA, GLOW, MOON, CORONA)) tm.release(id(p));
+            for (String p : readySince.keySet()) tm.release(id(p));
+            readySince.clear();
+            requested.clear();
+            painted.clear();
+            made = false;
+        });
+    }
 
     private SkyTextures() {}
 
     public static Identifier id(String path) { return Identifier.fromNamespaceAndPath("cobalmoon", path); }
 
-    /** Creates the textures if needed. Render thread only. */
+    /** Creates the textures if needed and uploads finished background images. Render thread, outside a render pass. */
     public static void ensure() {
+        for (Painted pt; (pt = painted.poll()) != null; ) {
+            NativeImage img = new NativeImage(pt.w(), pt.h(), true);
+            for (int y = 0; y < pt.h(); y++) for (int x = 0; x < pt.w(); x++) img.setPixel(x, y, pt.argb()[y * pt.w() + x]);
+            register(pt.path(), img);
+            readySince.put(pt.path(), System.nanoTime());
+        }
         if (made) return;
         made = true;
         register(STARS, stars(256, 7));

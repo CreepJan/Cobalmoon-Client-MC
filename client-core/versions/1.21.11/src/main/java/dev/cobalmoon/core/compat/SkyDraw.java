@@ -37,6 +37,10 @@ public final class SkyDraw implements SkyPainter.Canvas {
 
     private SkyDraw() {}
 
+    /** 1.21.11 opens a short pass per draw, so textures may be uploaded between draws. */
+    @Override
+    public boolean canUpload() { return true; }
+
     @Override
     public void draw(SkyMesh mesh, String texture, Matrix4f model, float r, float g, float b, float a) {
         if (a <= 0.004f) return;

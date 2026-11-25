@@ -40,7 +40,8 @@ public final class NumberSetting extends Setting<Double> {
         double clamped = Math.max(min, Math.min(max, v));
         double snapped = min + Math.round((clamped - min) / step) * step;
         // Avoid 0.30000000000000004-style noise in configs.
-        double rounded = Math.round(snapped * 1e6) / 1e6;
+        // (Huge values have no such noise, and multiplying them by a million would overflow the rounding.)
+        double rounded = Math.abs(snapped) < 1e12 ? Math.round(snapped * 1e6) / 1e6 : snapped;
         return Math.max(min, Math.min(max, rounded));
     }
 

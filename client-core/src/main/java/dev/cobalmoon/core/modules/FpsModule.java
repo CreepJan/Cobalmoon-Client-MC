@@ -14,7 +14,7 @@ import java.util.List;
 
 public final class FpsModule extends Module {
     private final BooleanSetting showLabel = setting(new BooleanSetting("show_label", "cobalmoon.setting.show_label", true));
-    private final LarpValue larp = new LarpValue(this::setting, 0, 2000, 1, 240, 220, 260);
+    private final LarpValue larp = new LarpValue(this::setting, 0, LarpValue.NO_LIMIT, 1, 240, 220, 260);
 
     public FpsModule() {
         super("fps", "cobalmoon.module.fps", "cobalmoon.module.fps.desc", Category.HUD);

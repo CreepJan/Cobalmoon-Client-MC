@@ -24,11 +24,20 @@ import java.util.Random;
 public final class LarpValue {
     public enum Kind { FIXED, RANGE }
 
+    /** How thousands are separated: 1234567, 1.234.567, 1,234,567 or 1 234 567. */
+    public enum Grouping { NONE, DOT, COMMA, SPACE }
+
+    /**
+     * The highest value you can choose: as good as unlimited, and still a whole number a double holds exactly.
+     */
+    public static final double NO_LIMIT = 999_999_999_999_999d;
+
     final BooleanSetting enabled;
     final EnumSetting<Kind> kind;
     final NumberSetting fixed, min, max, interval, decimals;
     final BooleanSetting smooth;
     final StringSetting format;
+    final EnumSetting<Grouping> grouping;
     private final List<Setting<?>> details;
 
     /** A module's own setting registration (pass {@code this::setting}). */
@@ -48,8 +57,10 @@ public final class LarpValue {
         interval = m.add(new NumberSetting("larp_interval", "cobalmoon.larp.interval", 1, 0.1, 5, 0.1));
         smooth = m.add(new BooleanSetting("larp_smooth", "cobalmoon.larp.smooth", true));
         decimals = m.add(new NumberSetting("larp_decimals", "cobalmoon.larp.decimals", 0, 0, 2, 1));
+        grouping = m.add(new EnumSetting<>("larp_grouping", "cobalmoon.larp.grouping", Grouping.NONE,
+                g -> "cobalmoon.larp.grouping." + g.name().toLowerCase(Locale.ROOT)));
         format = m.add(new StringSetting("larp_format", "cobalmoon.larp.format", "{value}", 32));
-        details = List.of(kind, fixed, min, max, interval, smooth, decimals, format);
+        details = List.of(kind, fixed, min, max, interval, smooth, decimals, grouping, format);
         enabled.onChange(v -> refresh());
         kind.onChange(v -> refresh());
         refresh();
@@ -89,14 +100,31 @@ public final class LarpValue {
         return lo + r.nextDouble() * (hi - lo);
     }
 
+    /** A number with {@code d} decimals and thousands separated as chosen (decimal comma with the dot). Tested. */
+    static String number(double v, int d, Grouping g) {
+        String s = String.format(Locale.ROOT, "%." + d + "f", v);
+        if (g == Grouping.NONE) return s;
+        boolean neg = s.startsWith("-");
+        if (neg) s = s.substring(1);
+        int dot = s.indexOf('.');
+        String whole = dot < 0 ? s : s.substring(0, dot), frac = dot < 0 ? "" : s.substring(dot + 1);
+        char sep = switch (g) { case DOT -> '.'; case COMMA -> ','; default -> ' '; };
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < whole.length(); i++) {
+            if (i > 0 && (whole.length() - i) % 3 == 0) b.append(sep);
+            b.append(whole.charAt(i));
+        }
+        if (!frac.isEmpty()) b.append(g == Grouping.DOT ? ',' : '.').append(frac);
+        return (neg ? "-" : "") + b;
+    }
+
     /** The value as text: rounded to the chosen decimals, put into the format ("{value}" is the number). */
     public String text(long millis, int seed) {
         return format(value(millis, seed));
     }
 
     String format(double v) {
-        int d = decimals.intValue();
-        String num = String.format(Locale.ROOT, "%." + d + "f", v);
+        String num = number(v, decimals.intValue(), grouping.get());
         String f = format.get();
         return f == null || !f.contains("{value}") ? num : f.replace("{value}", num);
     }

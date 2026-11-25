@@ -113,6 +113,12 @@ public final class CustomFog extends Module {
         return Math.max(0, Math.min(1, v));
     }
 
+    /** True while this module sets the open-air fog distance (Custom Skies then leaves it alone). */
+    public static boolean ownsAirFog() {
+        CustomFog m = instance;
+        return m != null && m.isEnabled() && m.air.get();
+    }
+
     /** Other fog changers that are on, for the panel's notes. */
     public static boolean noFogOn() {
         for (var mod : dev.cobalmoon.api.Cobalmoon.api().modules().all()) {

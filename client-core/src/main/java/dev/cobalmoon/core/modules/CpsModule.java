@@ -16,7 +16,7 @@ import java.util.List;
 public final class CpsModule extends Module {
     private final BooleanSetting showRight = setting(new BooleanSetting("show_right", "cobalmoon.setting.cps.show_right", true));
     private final BooleanSetting showLabel = setting(new BooleanSetting("show_label", "cobalmoon.setting.show_label", true));
-    private final LarpValue larp = new LarpValue(this::setting, 0, 40, 1, 12, 10, 14);
+    private final LarpValue larp = new LarpValue(this::setting, 0, LarpValue.NO_LIMIT, 1, 12, 10, 14);
 
     public CpsModule() {
         super("cps", "cobalmoon.module.cps", "cobalmoon.module.cps.desc", Category.HUD);

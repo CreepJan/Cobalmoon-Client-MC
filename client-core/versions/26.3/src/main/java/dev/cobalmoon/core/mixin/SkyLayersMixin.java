@@ -29,6 +29,7 @@ abstract class SkyLayersMixin {
     @Inject(method = "renderSunMoonAndStars", at = @At("TAIL"))
     private void cobalmoon$layers(RenderPass pass, PoseStack pose, float sunAngle, float moonAngle, float starAngle,
                                   MoonPhase phase, float rainBrightness, float starBrightness, CallbackInfo ci) {
+        Atmosphere.observeSun(sunAngle); // the clock Custom Skies' "when" follows
         if (SkyPainter.wantsLayers(AtmosphereState.Dim.OVERWORLD)) SkyPainter.paint(new SkyDraw(pass), AtmosphereState.Dim.OVERWORLD);
     }
 

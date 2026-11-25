@@ -45,7 +45,60 @@ public final class SkyMesh {
      * twice with opposite windings so it shows from inside whatever the pipeline's culling.
      */
     public static synchronized SkyMesh dome(int segments, int rings) {
-        return CACHE.computeIfAbsent("dome" + segments + "x" + rings, k -> {
+        return domeTiled(segments, rings, segments, rings);
+    }
+
+    /**
+     * The same dome with the texture repeated {@code tilesAround} times around the horizon (a whole number, so the
+     * wrap has no seam) and {@code tilesUp} times from below the horizon to the top. One tile up spans the whole
+     * height: images made for it fade out at the horizon and the zenith ({@link SkyArt#domeFade}).
+     */
+    public static synchronized SkyMesh domeTiled(int segments, int rings, int tilesAround, float tilesUp) {
+        String key = "dome" + segments + "x" + rings + (tilesAround == segments && tilesUp == rings ? "" : "t" + tilesAround + "x" + tilesUp);
+        return CACHE.computeIfAbsent(key, k -> {
+            if (tilesAround == segments && tilesUp == rings) return plainDome(k, segments, rings);
+            float[] out = new float[segments * rings * 2 * 4 * 5];
+            int i = 0;
+            double minEl = Math.toRadians(-10), maxEl = Math.toRadians(88);
+            for (int r = 0; r < rings; r++) {
+                double e0 = minEl + (maxEl - minEl) * r / rings, e1 = minEl + (maxEl - minEl) * (r + 1) / rings;
+                float v0 = tilesUp * (1f - r / (float) rings), v1 = tilesUp * (1f - (r + 1) / (float) rings);
+                for (int s = 0; s < segments; s++) {
+                    double a0 = 2 * Math.PI * s / segments, a1 = 2 * Math.PI * (s + 1) / segments;
+                    float u0 = tilesAround * s / (float) segments, u1 = tilesAround * (s + 1) / (float) segments;
+                    float[][] v = {point(a0, e0), point(a1, e0), point(a1, e1), point(a0, e1)};
+                    float[][] uv = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+                    i = putQuad(out, i, v, uv, false);
+                    i = putQuad(out, i, v, uv, true);
+                }
+            }
+            return new SkyMesh(k, out);
+        });
+    }
+
+    /**
+     * A band all around the horizon, from 6 degrees below it to {@code topDegrees} above, on the unit sphere: u runs
+     * round, v from the top (0) to the bottom (1). Double-sided.
+     */
+    public static synchronized SkyMesh band(int segments, int topDegrees) {
+        return CACHE.computeIfAbsent("band" + segments + "x" + topDegrees, k -> {
+            float[] out = new float[segments * 2 * 4 * 5];
+            int i = 0;
+            double e0 = Math.toRadians(-6), e1 = Math.toRadians(topDegrees);
+            for (int s = 0; s < segments; s++) {
+                double a0 = 2 * Math.PI * s / segments, a1 = 2 * Math.PI * (s + 1) / segments;
+                float u0 = s / (float) segments, u1 = (s + 1) / (float) segments;
+                float[][] v = {point(a0, e0), point(a1, e0), point(a1, e1), point(a0, e1)};
+                float[][] uv = {{u0, 1}, {u1, 1}, {u1, 0}, {u0, 0}};
+                i = putQuad(out, i, v, uv, false);
+                i = putQuad(out, i, v, uv, true);
+            }
+            return new SkyMesh(k, out);
+        });
+    }
+
+    private static SkyMesh plainDome(String k, int segments, int rings) {
+        {
             float[] out = new float[segments * rings * 2 * 4 * 5];
             int i = 0;
             double minEl = Math.toRadians(-10), maxEl = Math.toRadians(88);
@@ -60,7 +113,7 @@ public final class SkyMesh {
                 }
             }
             return new SkyMesh(k, out);
-        });
+        }
     }
 
     /**

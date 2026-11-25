@@ -17,7 +17,7 @@ class LarpValueTest {
                 settings.put(s.key(), s);
                 return s;
             }
-        }, 0, 2000, 1, 240, 220, 260);
+        }, 0, LarpValue.NO_LIMIT, 1, 240, 220, 260);
     }
 
     @Test
@@ -64,5 +64,21 @@ class LarpValueTest {
         settings.get("larp_smooth").fromJson(false);
         assertEquals(l.value(1000, 0), l.value(1999, 0), "holds one value for the whole interval");
         assertNotEquals(l.value(0, 0), l.value(0, 1), "another seed is another value");
+    }
+
+    @Test
+    void hugeValuesAreKeptAndGrouped() {
+        LarpValue l = larp();
+        settings.get("larp").fromJson(true);
+        settings.get("larp_kind").fromJson("FIXED");
+        settings.get("larp_fixed").fromJson(123456789012345d);
+        assertEquals("123456789012345", l.text(0, 0), "far beyond the old 2000");
+        settings.get("larp_grouping").fromJson("DOT");
+        assertEquals("123.456.789.012.345", l.text(0, 0));
+        assertEquals("1,234,567.50", LarpValue.number(1234567.5, 2, LarpValue.Grouping.COMMA));
+        assertEquals("-1.000,5", LarpValue.number(-1000.5, 1, LarpValue.Grouping.DOT));
+        assertEquals("999 999", LarpValue.number(999999, 0, LarpValue.Grouping.SPACE));
+        settings.get("larp_fixed").fromJson(1e30);
+        assertEquals(LarpValue.NO_LIMIT, l.value(0, 0), "capped at the highest exact whole number");
     }
 }

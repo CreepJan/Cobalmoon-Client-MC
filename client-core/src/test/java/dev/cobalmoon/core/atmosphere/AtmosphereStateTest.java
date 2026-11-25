@@ -77,14 +77,17 @@ class AtmosphereStateTest {
     @Test
     void eachSkyHasItsOwnBrightness() {
         java.util.Set<Float> levels = new java.util.HashSet<>();
+        int own = 0;
         for (SkyPreset p : SkyPreset.values()) {
+            if (p.keepsVanillaSky()) continue; // the game's own day and night light
+            own++;
             SkyConfig c = new SkyConfig();
             p.applyTo(c);
             assertTrue(c.skyLight > 0f && c.skyLight <= 1f, p.id);
             levels.add(c.skyLight);
             assertEquals(c.skyLight, SkyConfig.fromJson(c.toJson()).skyLight, 1e-6);
         }
-        assertEquals(SkyPreset.values().length, levels.size(), "no two skies share a brightness");
+        assertEquals(own, levels.size(), "no two skies share a brightness");
         SkyConfig eclipse = new SkyConfig(), sunset = new SkyConfig();
         SkyPreset.ECLIPSE.applyTo(eclipse);
         SkyPreset.ASTRAL_SUNSET.applyTo(sunset);
@@ -93,7 +96,7 @@ class AtmosphereStateTest {
 
     @Test
     void presetsOnlyHideWhatTheyReplace() {
-        for (SkyPreset p : SkyPreset.values()) assertEquals(p != SkyPreset.VANILLA, p.hidesSun(), p.id + " sun");
+        for (SkyPreset p : SkyPreset.values()) assertEquals(!p.keepsVanillaSky(), p.hidesSun(), p.id + " sun");
         assertTrue(SkyPreset.COBALMOON.featuredMoon());
         assertTrue(SkyPreset.VANILLA.keepsSunrise());
         for (SkyPreset p : SkyPreset.values()) assertSame(p, SkyPreset.byId(p.id));

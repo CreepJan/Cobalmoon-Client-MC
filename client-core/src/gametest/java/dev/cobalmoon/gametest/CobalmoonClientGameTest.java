@@ -3103,6 +3103,163 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(3);
         }
 
+        // --- Larp Mode without a practical limit: a huge FPS and CPS, typed exactly, with thousands separators.
+        {
+            ctx.runOnClient(mc -> {
+                for (String id : new String[]{"fps", "cps"}) {
+                    var m = module(id);
+                    m.setEnabled(true);
+                    m.setting("larp").fromJson(true);
+                    m.setting("larp_kind").fromJson("FIXED");
+                    m.setting("larp_grouping").fromJson("DOT");
+                }
+                module("fps").setting("larp_fixed").fromJson(123456789012d);
+                module("cps").setting("larp_fixed").fromJson(987654d);
+            });
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> ((Number) module("fps").setting("larp_fixed").toJson()).doubleValue()) == 123456789012d,
+                    "FPS larp keeps a value far beyond 2000");
+            ctx.takeScreenshot("cobalmoon-larp-huge-hud");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var fps = module("fps");
+                Platform.currentEditor().menu().openSetting(new dev.cobalmoon.core.editor.SettingSearch.Entry(fps, fps.setting("larp_fixed"), "", ""));
+            });
+            ctx.waitTicks(25);
+            ctx.takeScreenshot("cobalmoon-larp-huge-panel");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                for (String id : new String[]{"fps", "cps"}) {
+                    for (var st : module(id).settings()) if (st.key().startsWith("larp")) st.reset();
+                }
+            });
+            ctx.waitTicks(3);
+        }
+
+        // --- Glow Outline (Custom Glint): the first-person arm and held item get an outline in pure magenta (a colour the
+        // world never has), counted in the screenshot; off, there is none.
+        {
+            server.runCommand("tp @p 231.5 -60 230.5 0 10");
+            server.runCommand("item replace entity @p weapon.mainhand with minecraft:air");
+            var cg = (dev.cobalmoon.core.modules.CustomGlint) module("custom_glint");
+            ctx.runOnClient(mc -> {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                cg.setEnabled(true);
+                cg.glow.reset();
+                cg.glow.color.set(0xFFFF00FF);
+                cg.glow.softness.set(0.0);
+                cg.glow.intensity.set(2.0);
+                cg.glow.opacity.set(1.0);
+                cg.glow.thickness.set(3.0);
+            });
+            ctx.waitTicks(10);
+            long glowOff = magenta(ctx.takeScreenshot("cobalmoon-glow-off"));
+            ctx.runOnClient(mc -> cg.glow.arm.set(true));
+            ctx.waitTicks(5);
+            long arm = magenta(ctx.takeScreenshot("cobalmoon-glow-arm"));
+            check(glowOff < 20 && arm > 200, "the arm is outlined (" + glowOff + " -> " + arm + " magenta pixels)");
+            server.runCommand("item replace entity @p weapon.mainhand with minecraft:diamond_sword");
+            ctx.runOnClient(mc -> {
+                cg.glow.arm.set(false);
+                cg.glow.item.set(true);
+            });
+            ctx.waitTicks(12);
+            long sword = magenta(ctx.takeScreenshot("cobalmoon-glow-item"));
+            check(sword > 150, "the held item is outlined (" + sword + " magenta pixels)");
+            ctx.runOnClient(mc -> cg.glow.item.set(false));
+            ctx.waitTicks(3);
+            long none = magenta(ctx.takeScreenshot("cobalmoon-glow-item-off"));
+            check(none < 20, "turned off, no outline is left (" + none + ")");
+            // the look of the reference: turquoise, soft, on the arm
+            server.runCommand("item replace entity @p weapon.mainhand with minecraft:air");
+            ctx.runOnClient(mc -> {
+                cg.glow.reset();
+                cg.glow.arm.set(true);
+                cg.glow.item.set(true);
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-glow-reference");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.openSetting(new dev.cobalmoon.core.editor.SettingSearch.Entry(cg, cg.glow.arm, "", ""));
+            });
+            ctx.waitTicks(25);
+            ctx.takeScreenshot("cobalmoon-menu-glow");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                cg.glow.reset();
+                cg.setEnabled(false);
+            });
+            server.runCommand("item replace entity @p weapon.mainhand with minecraft:air");
+            ctx.waitTicks(3);
+        }
+
+        // --- Custom Skies: every new sky at night, looking up a little, then the gallery and the panel.
+        {
+            server.runCommand("time set 18000");
+            server.runCommand("tp @p 231.5 -60 230.5 30 -25");
+            var sky = dev.cobalmoon.core.atmosphere.Atmosphere.get();
+            dev.cobalmoon.core.atmosphere.SkyPreset[] skies = {
+                    dev.cobalmoon.core.atmosphere.SkyPreset.COBALMOON, dev.cobalmoon.core.atmosphere.SkyPreset.ELECTRIC_WEB,
+                    dev.cobalmoon.core.atmosphere.SkyPreset.AMBER_PLASMA, dev.cobalmoon.core.atmosphere.SkyPreset.AURORA,
+                    dev.cobalmoon.core.atmosphere.SkyPreset.NEBULA, dev.cobalmoon.core.atmosphere.SkyPreset.STARFALL,
+                    dev.cobalmoon.core.atmosphere.SkyPreset.VOID_MOON, dev.cobalmoon.core.atmosphere.SkyPreset.VANILLA_ENHANCED};
+            String skyBefore = ctx.computeOnClient(mc -> sky.state().toJson());
+            ctx.runOnClient(mc -> {
+                sky.setEnabled(true);
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+            });
+            for (var preset : skies) {
+                ctx.runOnClient(mc -> {
+                    var cfg = sky.state().of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD);
+                    preset.applyTo(cfg);
+                    cfg.custom = "";
+                    sky.save();
+                });
+                ctx.waitTicks(40); // the background painter makes this sky's images; they fade in
+                check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.Atmosphere.shown()) > 0.99f, preset.id + " shows");
+                ctx.takeScreenshot("cobalmoon-sky-" + preset.id);
+            }
+            // at night only: by day the sky is Minecraft's again
+            ctx.runOnClient(mc -> {
+                var cfg = sky.state().of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD);
+                dev.cobalmoon.core.atmosphere.SkyPreset.ELECTRIC_WEB.applyTo(cfg);
+                cfg.when = dev.cobalmoon.core.atmosphere.SkyConfig.When.NIGHT;
+                sky.save();
+            });
+            server.runCommand("time set 6000");
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.Atmosphere.shown()) < 0.01f, "night-only sky is hidden at noon");
+            ctx.takeScreenshot("cobalmoon-sky-night-only-at-noon");
+            server.runCommand("time set 18000");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().select(sky));
+            ctx.waitTicks(20);
+            check(ctx.computeOnClient(mc -> Platform.currentEditor().menu().page() == dev.cobalmoon.core.editor.ClientMenu.Page.ATMOSPHERE
+                    && Platform.currentEditor().menu().skyPanelOpen()), "Custom Skies opens its editor");
+            ctx.takeScreenshot("cobalmoon-menu-custom-skies");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.85, mc.getWindow().getGuiScaledHeight() * 0.6, -6));
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-menu-custom-skies-controls");
+            ctx.runOnClient(mc -> {
+                Platform.currentEditor().menu().setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-visuals-custom-skies");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                sky.state().of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD)
+                        .copySky(dev.cobalmoon.core.atmosphere.AtmosphereState.fromJson(skyBefore).of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD));
+                sky.save();
+            });
+            server.runCommand("time set 6000");
+            ctx.waitTicks(3);
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         HudElement rgbFps = module("fps").hudElements().get(0);
         int savedAccent = ctx.computeOnClient(mc -> {
@@ -3394,5 +3551,22 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
 
     private static void check(boolean ok, String what) {
         if (!ok) throw new AssertionError("Cobalmoon game test failed: " + what);
+    }
+
+    /** Pixels of pure magenta (the Glow Outline test colour) in a screenshot. */
+    private static long magenta(java.nio.file.Path png) {
+        try (var in = java.nio.file.Files.newInputStream(png); var img = com.mojang.blaze3d.platform.NativeImage.read(in)) {
+            long n = 0;
+            for (int y = 0; y < img.getHeight(); y++) {
+                for (int x = 0; x < img.getWidth(); x++) {
+                    int c = img.getPixel(x, y);
+                    int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+                    if (r > 230 && g < 30 && b > 230) n++;
+                }
+            }
+            return n;
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
     }
 }

@@ -359,4 +359,31 @@ public final class Platform {
     public static com.mojang.blaze3d.pipeline.RenderTarget mainRenderTarget() {
         return net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
     }
+
+    private static com.mojang.renderpearl.api.pipeline.RenderPipeline glowPipeline;
+
+    /**
+     * Glow Outline (26.x): textured silhouettes in the outline colour, moved in screen space by the shader and put
+     * behind everything at a fixed depth per ring (reverse-Z here: smaller is farther, so a ring must be strictly
+     * nearer to win a pixel and copies of one ring never stack).
+     */
+    public static com.mojang.renderpearl.api.pipeline.RenderPipeline glowPipeline() {
+        if (glowPipeline == null) {
+            glowPipeline = com.mojang.renderpearl.api.pipeline.RenderPipeline.builder()
+                    .withLocation(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "pipeline/glow_outline"))
+                    .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.GLOBALS)
+                    .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.PROJECTION)
+                    .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.DYNAMIC_TRANSFORMS)
+                    .withVertexShader(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "core/glow_outline"))
+                    .withFragmentShader(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "core/glow_outline"))
+                    .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.SAMPLER0_SAMPLER1)
+                    .withVertexBinding(0, com.mojang.blaze3d.vertex.DefaultVertexFormat.ENTITY)
+                    .withPrimitiveTopology(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS)
+                    .withCull(false)
+                    .withColorTargetState(new com.mojang.renderpearl.api.pipeline.ColorTargetState(com.mojang.renderpearl.api.pipeline.BlendFunction.TRANSLUCENT))
+                    .withDepthStencilState(new com.mojang.renderpearl.api.pipeline.DepthStencilState(com.mojang.renderpearl.api.pipeline.CompareOp.GREATER_THAN, true))
+                    .build();
+        }
+        return glowPipeline;
+    }
 }

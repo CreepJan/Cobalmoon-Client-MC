@@ -314,4 +314,32 @@ public final class Platform {
     public static com.mojang.blaze3d.pipeline.RenderTarget mainRenderTarget() {
         return net.minecraft.client.Minecraft.getInstance().getMainRenderTarget();
     }
+
+    private static com.mojang.blaze3d.pipeline.RenderPipeline glowPipeline;
+
+    /**
+     * Glow Outline (1.21.11): textured silhouettes in the outline colour, moved in screen space by the shader and put
+     * behind everything at a fixed depth per ring (a ring must be strictly nearer to win a pixel, so copies of one
+     * ring never stack).
+     */
+    public static com.mojang.blaze3d.pipeline.RenderPipeline glowPipeline() {
+        if (glowPipeline == null) {
+            glowPipeline = com.mojang.blaze3d.pipeline.RenderPipeline.builder()
+                    .withLocation(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "pipeline/glow_outline"))
+                    .withUniform("Globals", com.mojang.blaze3d.shaders.UniformType.UNIFORM_BUFFER)
+                    .withUniform("DynamicTransforms", com.mojang.blaze3d.shaders.UniformType.UNIFORM_BUFFER)
+                    .withUniform("Projection", com.mojang.blaze3d.shaders.UniformType.UNIFORM_BUFFER)
+                    .withVertexShader(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "core/glow_outline"))
+                    .withFragmentShader(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "core/glow_outline"))
+                    .withSampler("Sampler0")
+                    .withSampler("Sampler1")
+                    .withCull(false)
+                    .withBlend(com.mojang.blaze3d.pipeline.BlendFunction.TRANSLUCENT)
+                    .withDepthTestFunction(com.mojang.blaze3d.platform.DepthTestFunction.LESS_DEPTH_TEST)
+                    .withDepthWrite(true)
+                    .withVertexFormat(com.mojang.blaze3d.vertex.DefaultVertexFormat.NEW_ENTITY, com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS)
+                    .build();
+        }
+        return glowPipeline;
+    }
 }
