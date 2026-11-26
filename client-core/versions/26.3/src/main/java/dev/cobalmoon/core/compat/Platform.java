@@ -420,4 +420,41 @@ public final class Platform {
                     .build();
         }
     }
+
+    /** Floating Lyrics (26.x): the lines with the level's text, depth-tested (walls hide them). */
+    public static void registerLyrics() {
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
+            if (!dev.cobalmoon.core.modules.ExtraHudModules.Music.lyricsActive()) return;
+            var cam = ctx.levelState().cameraRenderState.pos;
+            var collector = ctx.submitNodeCollector();
+            dev.cobalmoon.core.modules.ExtraHudModules.Music.renderLyrics((pose, text, x, y, argb, shadow, bg, outline) ->
+                    collector.submitText(pose, x, y, net.minecraft.network.chat.Component.literal(text).getVisualOrderText(), shadow,
+                            net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0xF000F0, argb, bg, outline), ctx.poseStack(), cam);
+        });
+    }
+
+    /** The system's file picker for one kind of file ({@code ext} without the dot); {@code done} gets the path or null. */
+    public static void pickFile(String title, String filterName, String ext, java.util.function.Consumer<String> done) {
+        if (pickerCallback != null) return; // one picker at a time
+        var filters = org.lwjgl.sdl.SDL_DialogFileFilter.malloc(1);
+        java.nio.ByteBuffer name = org.lwjgl.system.MemoryUtil.memUTF8(filterName), pattern = org.lwjgl.system.MemoryUtil.memUTF8(ext);
+        filters.get(0).name(name).pattern(pattern);
+        pickerCallback = org.lwjgl.sdl.SDL_DialogFileCallback.create((userdata, list, filter) -> {
+            String picked = null;
+            if (list != 0) {
+                long first = org.lwjgl.system.MemoryUtil.memGetAddress(list);
+                if (first != 0) picked = org.lwjgl.system.MemoryUtil.memUTF8(first);
+            }
+            String result = picked;
+            Minecraft.getInstance().execute(() -> {
+                done.accept(result);
+                if (pickerCallback != null) pickerCallback.free();
+                pickerCallback = null;
+                filters.free();
+                org.lwjgl.system.MemoryUtil.memFree(name);
+                org.lwjgl.system.MemoryUtil.memFree(pattern);
+            });
+        });
+        org.lwjgl.sdl.SDLDialog.SDL_ShowOpenFileDialog(pickerCallback, 0L, 0L, filters, (CharSequence) null, false);
+    }
 }

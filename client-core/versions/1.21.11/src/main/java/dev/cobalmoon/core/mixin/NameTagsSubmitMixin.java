@@ -29,7 +29,7 @@ abstract class NameTagsSubmitMixin {
     private void cobalmoon$ownTag(SubmitNodeCollector collector, PoseStack pose, Vec3 at, int offset, Component text, boolean seeThrough,
                                   int light, double distSq, CameraRenderState camera, Operation<Void> original,
                                   @Local(argsOnly = true) AvatarRenderState state) {
-        if (!NameTags.isOwn(state)) {
+        if (at == null || !NameTags.isOwn(state)) { // no attachment point (e.g. the player drawn in a menu): vanilla skips it
             original.call(collector, pose, at, offset, text, seeThrough, light, distSq, camera);
             return;
         }

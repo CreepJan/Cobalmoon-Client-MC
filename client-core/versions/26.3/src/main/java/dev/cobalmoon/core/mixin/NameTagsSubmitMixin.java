@@ -27,7 +27,7 @@ abstract class NameTagsSubmitMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/SubmitNodeCollector;submitNameTag(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/world/phys/Vec3;ILnet/minecraft/network/chat/Component;ZILnet/minecraft/client/renderer/state/level/CameraRenderState;)V"))
     private void cobalmoon$ownTag(SubmitNodeCollector collector, PoseStack pose, Vec3 at, int offset, Component text, boolean seeThrough,
                                   int light, CameraRenderState camera, Operation<Void> original, @Local(argsOnly = true) EntityRenderState state) {
-        if (!NameTags.isOwn(state)) {
+        if (at == null || !NameTags.isOwn(state)) { // no attachment point (e.g. the player drawn in a menu): vanilla skips it
             original.call(collector, pose, at, offset, text, seeThrough, light, camera);
             return;
         }

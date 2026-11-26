@@ -109,7 +109,10 @@ loom {
 // Fabric API modules the core needs, bundled jar-in-jar so a clean instance works without
 // installing Fabric API. If the player also has Fabric API, Fabric Loader keeps the newest copy.
 def bundledFabricModules = ['fabric-api-base', 'fabric-screen-api-v1', 'fabric-resource-loader-v1',
-                            'fabric-rendering-v1', 'fabric-lifecycle-events-v1', project.fabric_key_module]
+                            'fabric-rendering-v1', 'fabric-lifecycle-events-v1', project.fabric_key_module,
+                            // opens the vanilla members Fabric API widens (RenderType.create for the glint and glow outline):
+                            // in dev it comes with the full Fabric API, so without bundling it only real installs crash
+                            'fabric-transitive-access-wideners-v1']
 
 dependencies {
     bundledFabricModules.each { include fabricApi.module(it, project.fabric_api_version) }

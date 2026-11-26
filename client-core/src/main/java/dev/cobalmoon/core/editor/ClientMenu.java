@@ -1605,6 +1605,7 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.HitRegistration hr) sectioned(c, hr, hr.sections(), "cobalmoon.hitreg.section.lines", "cobalmoon.hitreg.section.graph", "cobalmoon.hitreg.section.measure");
         if (m instanceof dev.cobalmoon.core.modules.CombatInputs ci) sectioned(c, ci, ci.sections(), "cobalmoon.inputs.section.timeline", "cobalmoon.inputs.section.techniques", "cobalmoon.inputs.section.colours");
         if (m instanceof dev.cobalmoon.core.modules.PvpItems pi) sectioned(c, pi, pi.sections(), "cobalmoon.pvpitems.section.items", "cobalmoon.pvpitems.section.hotbar", "cobalmoon.pvpitems.section.counter");
+        if (m instanceof dev.cobalmoon.core.modules.ExtraHudModules.Music mu) musicLyricsEditor(c, mu);
         if (m instanceof dev.cobalmoon.core.modules.ModuleKeys mk) moduleKeysEditor(c, mk);
         if (m instanceof dev.cobalmoon.core.modules.StreamerMode sm) streamerEditor(c, sm);
         if (m instanceof dev.cobalmoon.core.modules.Waypoints wp) waypointsEditor(c, wp);
@@ -1771,6 +1772,161 @@ public final class ClientMenu {
         Glass.button(c, ix + half + d(10), by, iw - half - d(10), fbh, Glass.ellipsize(c, edit, half - d(12), fs(13), true),
                 true, hover(ix + half + d(10), by, iw - half - d(10), fbh), canEdit, fs(13));
         if (canEdit) hit(ix + half + d(10), by, iw - half - d(10), fbh, () -> editor.editLayout(m));
+    }
+
+    // ---- Floating Lyrics (Music HUD) --------------------------------------------------------------------------
+
+    private String lyricsSay = "";
+
+    /** Music HUD: whether the card shows, then the Floating Lyrics section with its status, files and look. */
+    private void musicLyricsEditor(GuiCanvas c, dev.cobalmoon.core.modules.ExtraHudModules.Music mu) {
+        settingRow(c, mu.showCard, mu);
+        section(c, Tr.of("cobalmoon.lyrics.title"));
+        var fl = mu.floating();
+        var track = dev.cobalmoon.core.music.NowPlaying.get().track();
+        toggleRow(c, Tr.of("cobalmoon.lyrics.enabled"), mu.lyrics.get(), () -> { mu.lyrics.toggle(); modules.markDirty(mu); }, "lyrics.on");
+        infoRow(c, Tr.of("cobalmoon.lyrics.source_info"), MUTED);
+        if (mu.lyrics.get()) {
+            toggleRow(c, Tr.of("cobalmoon.lyrics.online"), mu.lyricsOnline.get(), () -> { mu.lyricsOnline.toggle(); modules.markDirty(mu); }, "lyrics.online");
+            infoRow(c, Tr.of("cobalmoon.lyrics.online_info"), mu.lyricsOnline.get() ? WARN : FAINT);
+            String status;
+            int col;
+            if (!mu.isEnabled()) {
+                status = Tr.of("cobalmoon.lyrics.status.module_off");
+                col = WARN;
+            } else if (track == null || track.title().isBlank()) {
+                status = Tr.of("cobalmoon.lyrics.status.no_track");
+                col = MUTED;
+            } else {
+                String song = (track.artist().isBlank() ? "" : track.artist() + " - ") + track.title();
+                switch (fl.status()) {
+                    case OK -> {
+                        status = Tr.of("cobalmoon.lyrics.status.ok", song, fl.file() == null ? "" : fl.file().getFileName().toString());
+                        col = OK;
+                    }
+                    case UNSYNCED -> {
+                        status = Tr.of("cobalmoon.lyrics.status.unsynced", song);
+                        col = WARN;
+                    }
+                    case SEARCHING -> {
+                        status = Tr.of("cobalmoon.lyrics.status.searching", song);
+                        col = SKY;
+                    }
+                    default -> {
+                        var online = fl.onlineResult();
+                        String why = online == null ? "" : " " + Tr.of("cobalmoon.lyrics.online." + online.name().toLowerCase(java.util.Locale.ROOT));
+                        status = Tr.of("cobalmoon.lyrics.status.missing", song, dev.cobalmoon.core.music.Lyrics.fileName(track.artist(), track.title())) + why;
+                        col = online == dev.cobalmoon.core.music.LrcLib.Result.INSTRUMENTAL ? MUTED : WARN;
+                    }
+                }
+            }
+            noteBox(c, status, col);
+            String[] now = fl.preview(track, Math.round(mu.lyricsOffset.get()));
+            if (now != null) {
+                if (!now[1].isBlank()) infoRow(c, "♪ " + now[1], SKY);
+                if (!now[2].isBlank()) infoRow(c, "   " + now[2], FAINT);
+            }
+            buttonPair(c, Tr.of("cobalmoon.lyrics.open_folder"), false, () -> {
+                try {
+                    java.nio.file.Files.createDirectories(fl.folder());
+                    dev.cobalmoon.core.compat.Platform.openFolder(fl.folder());
+                } catch (java.io.IOException e) {
+                    lyricsSay = Tr.of("cobalmoon.lyrics.error", e.getMessage());
+                }
+            }, Tr.of("cobalmoon.lyrics.import"), true, () -> lyricsImport(fl, track));
+            buttonRow(c, Tr.of("cobalmoon.lyrics.reload"), false, () -> {
+                fl.reload();
+                lyricsSay = Tr.of("cobalmoon.lyrics.reloaded");
+            });
+            if (!lyricsSay.isEmpty()) infoRow(c, lyricsSay, SKY);
+
+            String[] titles = {"cobalmoon.lyrics.section.stack", "cobalmoon.lyrics.section.place", "cobalmoon.lyrics.section.text",
+                    "cobalmoon.lyrics.section.motion"};
+            java.util.List<java.util.List<Setting<?>>> groups = java.util.List.of(
+                    java.util.List.of(mu.lyricsStack, mu.lyricsMode, mu.lyricsSpread, mu.lyricsMax, mu.lyricsFadeOld, mu.lyricsHighlight),
+                    java.util.List.of(mu.lyricsPlace, mu.lyricsDistance, mu.lyricsHeight, mu.lyricsSide, mu.lyricsFollow, mu.lyricsGap,
+                            mu.lyricsPrevious, mu.lyricsNext),
+                    java.util.List.of(mu.lyricsSize, mu.lyricsColor, mu.lyricsOpacity, mu.lyricsShadow, mu.lyricsGlow, mu.lyricsGlowColor,
+                            mu.lyricsBackground, mu.lyricsBackgroundOpacity, mu.lyricsMissing),
+                    java.util.List.of(mu.lyricsSpeed, mu.lyricsOffset));
+            for (int i = 0; i < groups.size(); i++) {
+                section(c, Tr.of(titles[i]));
+                for (Setting<?> s : groups.get(i)) if (!s.isHidden()) settingRow(c, s, mu);
+                if (i == 0 && mu.lyricsStack.get()) {
+                    infoRow(c, Tr.of("cobalmoon.lyrics.mode_help." + mu.lyricsMode.get().name().toLowerCase(java.util.Locale.ROOT)), FAINT);
+                    if (mu.lyricsMode.get() == dev.cobalmoon.core.music.FloatingLyrics.Mode.CUSTOM) lyricsOrderEditor(c, mu);
+                }
+            }
+            infoRow(c, Tr.of("cobalmoon.lyrics.offset_help"), FAINT);
+            buttonRow(c, Tr.of("cobalmoon.lyrics.reset"), false, () -> {
+                mu.resetLyrics();
+                mu.lyrics.set(true);
+                modules.markDirty(mu);
+            });
+        }
+        infoRow(c, Tr.of("cobalmoon.lyrics.help"), FAINT);
+    }
+
+    /** The custom order of places: each place with buttons to move it up or down or take it out, and buttons to add more. */
+    private void lyricsOrderEditor(GuiCanvas c, dev.cobalmoon.core.modules.ExtraHudModules.Music mu) {
+        var order = new java.util.ArrayList<>(dev.cobalmoon.core.music.FloatingLyrics.parseOrder(mu.lyricsOrder.get()));
+        java.util.function.Consumer<java.util.List<dev.cobalmoon.core.music.FloatingLyrics.Slot>> save = o -> {
+            mu.lyricsOrder.set(dev.cobalmoon.core.music.FloatingLyrics.formatOrder(o));
+            modules.markDirty(mu);
+        };
+        section(c, Tr.of("cobalmoon.lyrics.order"));
+        if (order.isEmpty()) infoRow(c, Tr.of("cobalmoon.lyrics.order_empty"), WARN);
+        for (int i = 0; i < order.size(); i++) {
+            final int at = i;
+            String label = (i + 1) + ".  " + Tr.of("cobalmoon.lyrics.slot." + order.get(i).name().toLowerCase(java.util.Locale.ROOT));
+            int h = d(34), bw = d(30), g = d(6);
+            text(c, Glass.ellipsize(c, label, rw - 3 * (bw + g), fs(13), false), rx, cy + (h - fs(13)) / 2, fs(13), false, TEXT);
+            String[] icons = {"\u2191", "\u2193", "\u00D7"};
+            Runnable[] acts = {
+                    () -> { if (at > 0) { java.util.Collections.swap(order, at, at - 1); save.accept(order); } },
+                    () -> { if (at < order.size() - 1) { java.util.Collections.swap(order, at, at + 1); save.accept(order); } },
+                    () -> { order.remove(at); save.accept(order); }};
+            for (int b = 0; b < 3; b++) {
+                int bx = rx + rw - (3 - b) * bw - (2 - b) * g, by = cy + d(3), bh = h - d(6);
+                if (!measuring) Glass.button(c, bx, by, bw, bh, icons[b], b == 2, hover(bx, by, bw, bh), true, fs(12));
+                hit(bx, by, bw, bh, acts[b]);
+            }
+            cy += h;
+        }
+        if (order.size() < 12) {
+            infoRow(c, Tr.of("cobalmoon.lyrics.order_add"), MUTED);
+            var all = dev.cobalmoon.core.music.FloatingLyrics.Slot.values();
+            for (int i = 0; i < all.length; i += 2) {
+                var a = all[i];
+                var b = all[i + 1];
+                buttonPair(c, "+ " + Tr.of("cobalmoon.lyrics.slot." + a.name().toLowerCase(java.util.Locale.ROOT)), false, () -> { order.add(a); save.accept(order); },
+                        "+ " + Tr.of("cobalmoon.lyrics.slot." + b.name().toLowerCase(java.util.Locale.ROOT)), false, () -> { order.add(b); save.accept(order); });
+            }
+        }
+    }
+
+    /** Copies a .lrc you pick into the lyrics folder, named after the song playing now (or as it was). */
+    private void lyricsImport(dev.cobalmoon.core.music.FloatingLyrics fl, dev.cobalmoon.core.music.NowPlaying.Track track) {
+        dev.cobalmoon.core.compat.Platform.pickFile(Tr.of("cobalmoon.lyrics.import"), "LRC", "lrc", path -> {
+            if (path == null) return;
+            try {
+                java.nio.file.Path src = java.nio.file.Path.of(path);
+                dev.cobalmoon.core.music.Lyrics.Sheet sheet = dev.cobalmoon.core.music.Lyrics.parse(
+                        java.nio.file.Files.readString(src, java.nio.charset.StandardCharsets.UTF_8));
+                if (!sheet.synced()) {
+                    lyricsSay = Tr.of("cobalmoon.lyrics.import_unsynced");
+                    return;
+                }
+                java.nio.file.Files.createDirectories(fl.folder());
+                String name = track != null && !track.title().isBlank()
+                        ? dev.cobalmoon.core.music.Lyrics.fileName(track.artist(), track.title()) : src.getFileName().toString();
+                java.nio.file.Files.copy(src, fl.folder().resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                fl.reload();
+                lyricsSay = Tr.of("cobalmoon.lyrics.imported", name);
+            } catch (java.io.IOException | RuntimeException e) {
+                lyricsSay = Tr.of("cobalmoon.lyrics.error", e.getMessage());
+            }
+        });
     }
 
     // ---- module shortcuts and module codes ------------------------------------------------------------------

@@ -17,6 +17,7 @@ public final class TitleScreenModule extends Module {
     private final BooleanSetting titleScreen = setting(new BooleanSetting("title_screen", "cobalmoon.setting.ui.title_screen", true));
     private final BooleanSetting playerModel = setting(new BooleanSetting("player_model", "cobalmoon.setting.title.player_model", true));
     private final BooleanSetting menuBackground = setting(new BooleanSetting("menu_background", "cobalmoon.setting.ui.menu_background", true));
+    private final BooleanSetting loadingScreen = setting(new BooleanSetting("loading_screen", "cobalmoon.setting.ui.loading_screen", true));
     private final BooleanSetting buttons = setting(new BooleanSetting("buttons", "cobalmoon.setting.ui.buttons", true));
     private final BooleanSetting hoverSound = setting(new BooleanSetting("hover_sound", "cobalmoon.setting.ui.hover_sound", true));
 
@@ -45,6 +46,9 @@ public final class TitleScreenModule extends Module {
 
     /** Cobalt style for vanilla buttons and sliders. */
     public static boolean buttons() { return on(m -> m.buttons); }
+
+    /** Cobalmoon style for the world loading screen. */
+    public static boolean loadingScreen() { return on(m -> m.loadingScreen); }
 
     public static boolean hoverSound() { return on(m -> m.hoverSound); }
 }

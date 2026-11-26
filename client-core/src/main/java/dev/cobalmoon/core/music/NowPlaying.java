@@ -127,13 +127,18 @@ public final class NowPlaying {
         }
     }
 
+    private volatile boolean heldForTest;
+
+    /** Game tests: ignore the real reader, so a known track fed with {@link #accept} stays. */
+    public void holdForTest(boolean hold) { heldForTest = hold; }
+
     private void read(Process p) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
                 if (line.isBlank()) continue;
                 try {
-                    accept(JsonParser.parseString(line).getAsJsonObject());
+                    if (!heldForTest) accept(JsonParser.parseString(line).getAsJsonObject());
                 } catch (RuntimeException e) {
                     // a malformed line: skip it, the next one comes in a second
                 }
@@ -141,7 +146,7 @@ public final class NowPlaying {
         } catch (IOException ignored) {
             // the process was stopped
         }
-        if (process == p) track = null;
+        if (process == p && !heldForTest) track = null;
     }
 
     /** Applies one line from the helper (also used by the game tests to show a known track). */

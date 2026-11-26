@@ -1,5 +1,6 @@
 // Copies the built Cobalmoon core jars (one per Minecraft version) into the launcher's bundled resources.
-// Run `./gradlew build` first. Used by `tauri build` via beforeBuildCommand.
+// Run `./gradlew build` first. Used by `tauri build` and `tauri dev` (beforeBuildCommand / beforeDevCommand), so the
+// launcher always starts the latest built client instead of an old copy.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -375,4 +375,40 @@ public final class Platform {
                     .build();
         }
     }
+
+    /** Floating Lyrics (1.21.11): the lines drawn after the entities, depth-tested (walls hide them). */
+    public static void registerLyrics() {
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
+            if (!dev.cobalmoon.core.modules.ExtraHudModules.Music.lyricsActive() || ctx.consumers() == null) return;
+            var cam = ctx.worldState().cameraRenderState.pos;
+            var buffers = ctx.consumers();
+            var font = Minecraft.getInstance().font;
+            dev.cobalmoon.core.modules.ExtraHudModules.Music.renderLyrics((pose, text, x, y, argb, shadow, bg, outline) -> {
+                var seq = net.minecraft.network.chat.Component.literal(text).getVisualOrderText();
+                if (bg != 0) font.drawInBatch(seq, x, y, argb, false, pose.last().pose(), buffers,
+                        net.minecraft.client.gui.Font.DisplayMode.NORMAL, bg, 0xF000F0);
+                if (outline != 0) font.drawInBatch8xOutline(seq, x, y, argb, outline, pose.last().pose(), buffers, 0xF000F0);
+                else if (bg == 0) font.drawInBatch(seq, x, y, argb, shadow, pose.last().pose(), buffers,
+                        net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0, 0xF000F0);
+            }, ctx.matrices(), cam);
+        });
+    }
+
+    /** The system's file picker for one kind of file ({@code ext} without the dot); {@code done} gets the path or null. */
+    public static void pickFile(String title, String filterName, String ext, java.util.function.Consumer<String> done) {
+        Thread t = new Thread(() -> {
+            String path = null;
+            try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
+                var filters = stack.mallocPointer(1);
+                filters.put(stack.UTF8("*." + ext)).flip();
+                path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(title, "", filters, filterName, false);
+            } catch (Throwable e) {
+                dev.cobalmoon.core.CobalmoonClient.LOG.warn("File picker failed", e);
+            }
+            String picked = path;
+            Minecraft.getInstance().execute(() -> done.accept(picked));
+        }, "Cobalmoon file picker");
+        t.setDaemon(true);
+        t.start();
+    }
 }

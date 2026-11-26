@@ -3315,6 +3315,158 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(3);
         }
 
+        // --- Floating Lyrics (Music HUD): a test .lrc for a known song; the line follows the position, a pause and a seek.
+        if (runs("Floating Lyrics")) {
+            var mu = (dev.cobalmoon.core.modules.ExtraHudModules.Music) module("music_hud");
+            java.nio.file.Path folder = FabricLoader.getInstance().getConfigDir().resolve("cobalmoon/lyrics");
+            try {
+                java.nio.file.Files.createDirectories(folder);
+                java.nio.file.Files.writeString(folder.resolve("Cobalmoon Test - Moonlight Check.lrc"),
+                        "[ti:Moonlight Check]\n[ar:Cobalmoon Test]\n[00:00.00]Testing the floating lyrics\n[00:04.00]Second test line here\n"
+                                + "[00:08.00]Third test line here\n[00:12.00]Fourth test line here\n");
+            } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+            server.runCommand("tp @p 231.5 -60 230.5 0 0");
+            java.util.function.LongFunction<String> song = pos -> "{\"ok\":true,\"title\":\"Moonlight Check\",\"artist\":\"Cobalmoon Test\",\"album\":\"\","
+                    + "\"app\":\"Spotify.exe\",\"pos\":" + pos + ",\"dur\":60000,\"updated\":" + System.currentTimeMillis() + ",\"playing\":true}";
+            ctx.runOnClient(mc -> {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                mu.setEnabled(true);
+                dev.cobalmoon.core.music.NowPlaying.get().holdForTest(true); // the real music app must not change the song
+                mu.lyrics.set(true);
+                mu.lyricsNext.set(true);
+                dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(5000)).getAsJsonObject());
+            });
+            ctx.waitTicks(25);
+            ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(5000)).getAsJsonObject()));
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> mu.floating().status() == dev.cobalmoon.core.music.FloatingLyrics.Status.OK), "lyrics found for the song");
+            check("Second test line here".equals(ctx.computeOnClient(mc -> {
+                        dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(5000)).getAsJsonObject());
+                        String[] now = mu.floating().preview(dev.cobalmoon.core.music.NowPlaying.get().track(), 0);
+                        return now == null ? null : now[1];
+                    })),
+                    "the line at 5 s is the second one");
+            ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(5000)).getAsJsonObject()));
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-lyrics-front");
+            // a seek to 13 s: the fourth line
+            ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(13000)).getAsJsonObject()));
+            ctx.waitTicks(10);
+            check("Fourth test line here".equals(ctx.computeOnClient(mc -> {
+                        dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(13000)).getAsJsonObject());
+                        String[] now = mu.floating().preview(dev.cobalmoon.core.music.NowPlaying.get().track(), 0);
+                        return now == null ? null : now[1];
+                    })),
+                    "a seek moves to the right line");
+            ctx.runOnClient(mc -> {
+                mu.lyricsPlace.set(dev.cobalmoon.core.modules.ExtraHudModules.Music.LyricsPlace.ABOVE);
+                mu.lyricsPrevious.set(true);
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+                dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(9000)).getAsJsonObject());
+            });
+            ctx.waitTicks(8);
+            ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(9000)).getAsJsonObject()));
+            ctx.waitTicks(4);
+            ctx.takeScreenshot("cobalmoon-lyrics-above");
+            // stacking: each new line stays, taking the next place of the cycle around the player
+            ctx.runOnClient(mc -> {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                mu.lyricsPlace.set(dev.cobalmoon.core.modules.ExtraHudModules.Music.LyricsPlace.FRONT);
+                mu.lyricsStack.set(true);
+                mu.lyricsMode.set(dev.cobalmoon.core.music.FloatingLyrics.Mode.CYCLE);
+                dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(500)).getAsJsonObject());
+            });
+            for (long pos : new long[] {500, 5000, 9000, 13000}) {
+                ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(pos)).getAsJsonObject()));
+                ctx.waitTicks(8);
+            }
+            ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(13000)).getAsJsonObject()));
+            ctx.waitTicks(10);
+            check(java.util.List.of("Testing the floating lyrics@LEFT", "Second test line here@RIGHT", "Third test line here@UP_LEFT",
+                            "Fourth test line here@UP_RIGHT").equals(ctx.computeOnClient(mc -> mu.floating().stacked())),
+                    "lines stack in the cycle's places: " + ctx.computeOnClient(mc -> mu.floating().stacked()));
+            ctx.takeScreenshot("cobalmoon-lyrics-stack");
+            ctx.runOnClient(mc -> {
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+                dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(13000)).getAsJsonObject());
+            });
+            ctx.waitTicks(6);
+            ctx.takeScreenshot("cobalmoon-lyrics-stack-third");
+            // a new song clears the old lines
+            ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(
+                    song.apply(1000).replace("Moonlight Check", "No Such Song")).getAsJsonObject()));
+            ctx.waitTicks(4);
+            check(ctx.computeOnClient(mc -> mu.floating().stacked().isEmpty()), "a new song starts with no lines");
+            // a song without lyrics says so
+            ctx.runOnClient(mc -> {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                mu.lyricsPlace.set(dev.cobalmoon.core.modules.ExtraHudModules.Music.LyricsPlace.FRONT);
+                dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(
+                        song.apply(1000).replace("Moonlight Check", "No Such Song")).getAsJsonObject());
+            });
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> mu.floating().status() == dev.cobalmoon.core.music.FloatingLyrics.Status.NO_LYRICS), "no lyrics, said clearly");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(song.apply(5000)).getAsJsonObject());
+                mu.lyricsMode.set(dev.cobalmoon.core.music.FloatingLyrics.Mode.CUSTOM);
+                var menu = Platform.currentEditor().menu();
+                menu.openSetting(new dev.cobalmoon.core.editor.SettingSearch.Entry(mu, mu.lyricsMode, "", ""));
+            });
+            ctx.waitTicks(25);
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().mouseScrolled(mc.getWindow().getGuiScaledWidth() * 0.85, mc.getWindow().getGuiScaledHeight() * 0.6, -6));
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-menu-lyrics");
+            checkShadersCompiled();
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                mu.resetLyrics();
+                mu.setEnabled(false);
+                dev.cobalmoon.core.music.NowPlaying.get().holdForTest(false);
+            });
+            ctx.waitTicks(3);
+        }
+
+        // --- Loading screen: vanilla's LevelLoadingScreen with a real tracker, without and with progress, and a portal.
+        if (runs("Loading Screen")) {
+            var tracker = new net.minecraft.client.multiplayer.LevelLoadTracker();
+            ctx.runOnClient(mc -> Platform.setScreen(new net.minecraft.client.gui.screens.LevelLoadingScreen(tracker,
+                    net.minecraft.client.gui.screens.LevelLoadingScreen.Reason.OTHER)));
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-loading-indeterminate");
+            ctx.runOnClient(mc -> {
+                tracker.start(net.minecraft.server.level.progress.LevelLoadListener.Stage.LOAD_INITIAL_CHUNKS, 100);
+                tracker.update(net.minecraft.server.level.progress.LevelLoadListener.Stage.LOAD_INITIAL_CHUNKS, 40, 100);
+            });
+            ctx.waitTicks(20);
+            check(ctx.computeOnClient(mc -> Platform.screen() instanceof net.minecraft.client.gui.screens.LevelLoadingScreen), "the loading screen stays until the world is ready");
+            ctx.takeScreenshot("cobalmoon-loading-progress");
+            ctx.runOnClient(mc -> Platform.setScreen(new net.minecraft.client.gui.screens.LevelLoadingScreen(new net.minecraft.client.multiplayer.LevelLoadTracker(),
+                    net.minecraft.client.gui.screens.LevelLoadingScreen.Reason.NETHER_PORTAL)));
+            ctx.waitTicks(15);
+            ctx.takeScreenshot("cobalmoon-loading-nether");
+            // the message screens of opening a world ("Preparing resources…") and the progress screen
+            ctx.runOnClient(mc -> Platform.setScreen(new net.minecraft.client.gui.screens.GenericMessageScreen(
+                    net.minecraft.network.chat.Component.translatable("selectWorld.resource_load"))));
+            ctx.waitTicks(15);
+            ctx.takeScreenshot("cobalmoon-loading-message");
+            ctx.runOnClient(mc -> {
+                var ps = new net.minecraft.client.gui.screens.ProgressScreen(false);
+                Platform.setScreen(ps);
+                ps.progressStartNoAbort(net.minecraft.network.chat.Component.translatable("menu.savingLevel"));
+                ps.progressStage(net.minecraft.network.chat.Component.literal("Test stage"));
+                ps.progressStagePercentage(60);
+            });
+            ctx.waitTicks(15);
+            ctx.takeScreenshot("cobalmoon-loading-progress-screen");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> Platform.screen() == null), "nothing of the loading screen stays in game");
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         if (runs("RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.")) {
             HudElement rgbFps = module("fps").hudElements().get(0);

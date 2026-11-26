@@ -179,6 +179,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.ModuleKeys());
         dev.cobalmoon.core.modules.Waypoints waypoints = modules.register(new dev.cobalmoon.core.modules.Waypoints(store.root()));
         Platform.registerWaypoints();
+        Platform.registerLyrics();
         modules.register(new dev.cobalmoon.core.modules.TierTagger());
         modules.register(new dev.cobalmoon.core.modules.Skins3D(store.root().resolve("models3d")));
         modules.register(new dev.cobalmoon.core.modules.NameTags());

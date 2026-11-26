@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "identifier": "dev.cobalmoon.launcher",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run bundle-core && npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run bundle-core && npm run build",
     "frontendDist": "../dist"

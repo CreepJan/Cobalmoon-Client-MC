@@ -143,6 +143,112 @@ public final class ExtraHudModules {
 
         private boolean hasCover;
 
+        /** Whether the card shows on the HUD at all (off: only the floating lyrics, say). */
+        public final BooleanSetting showCard = setting(new BooleanSetting("show_card", "cobalmoon.setting.music.show_card", true));
+
+        // ---- Floating Lyrics ----
+        public enum LyricsPlace { FRONT, ABOVE }
+
+        public final BooleanSetting lyrics = setting(new BooleanSetting("lyrics", "cobalmoon.lyrics.enabled", false));
+        public final dev.cobalmoon.api.setting.EnumSetting<LyricsPlace> lyricsPlace = setting(new dev.cobalmoon.api.setting.EnumSetting<>(
+                "lyrics_place", "cobalmoon.lyrics.place", LyricsPlace.FRONT, v -> "cobalmoon.lyrics.place." + v.name().toLowerCase(java.util.Locale.ROOT)));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsDistance = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_distance", "cobalmoon.lyrics.distance", 3.5, 1.5, 8, 0.1));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsHeight = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_height", "cobalmoon.lyrics.height", 0.25, -1.5, 3, 0.05));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsSide = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_side", "cobalmoon.lyrics.side", 1.8, -3, 3, 0.05));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsGap = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_gap", "cobalmoon.lyrics.gap", 1.25, 0.8, 2.5, 0.05));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsFollow = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_follow", "cobalmoon.lyrics.follow", 3, 0.5, 12, 0.5));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsSize = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_size", "cobalmoon.lyrics.size", 1, 0.4, 2.5, 0.05));
+        public final dev.cobalmoon.api.setting.ColorSetting lyricsColor = setting(new dev.cobalmoon.api.setting.ColorSetting("lyrics_color", "cobalmoon.lyrics.color", 0xFFF2EEFF));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsOpacity = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_opacity", "cobalmoon.lyrics.opacity", 1, 0.1, 1, 0.05));
+        public final BooleanSetting lyricsShadow = setting(new BooleanSetting("lyrics_shadow", "cobalmoon.lyrics.shadow", true));
+        public final BooleanSetting lyricsGlow = setting(new BooleanSetting("lyrics_glow", "cobalmoon.lyrics.glow", false));
+        public final dev.cobalmoon.api.setting.ColorSetting lyricsGlowColor = setting(new dev.cobalmoon.api.setting.ColorSetting("lyrics_glow_color", "cobalmoon.lyrics.glow_color", 0xCC7B5CFF));
+        public final BooleanSetting lyricsBackground = setting(new BooleanSetting("lyrics_background", "cobalmoon.lyrics.background", false));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsBackgroundOpacity = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_background_opacity", "cobalmoon.lyrics.background_opacity", 0.35, 0.05, 0.9, 0.05));
+        public final BooleanSetting lyricsPrevious = setting(new BooleanSetting("lyrics_previous", "cobalmoon.lyrics.previous", false));
+        public final BooleanSetting lyricsNext = setting(new BooleanSetting("lyrics_next", "cobalmoon.lyrics.next", false));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsSpeed = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_speed", "cobalmoon.lyrics.speed", 1, 0.3, 3, 0.05));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsOffset = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_offset", "cobalmoon.lyrics.offset", 0, -3000, 3000, 50));
+        public final BooleanSetting lyricsMissing = setting(new BooleanSetting("lyrics_missing", "cobalmoon.lyrics.missing", true));
+        // stacking: each new line stays, in its own place around you
+        public final BooleanSetting lyricsStack = setting(new BooleanSetting("lyrics_stack", "cobalmoon.lyrics.stack", true));
+        public final dev.cobalmoon.api.setting.EnumSetting<dev.cobalmoon.core.music.FloatingLyrics.Mode> lyricsMode = setting(new dev.cobalmoon.api.setting.EnumSetting<>(
+                "lyrics_mode", "cobalmoon.lyrics.mode", dev.cobalmoon.core.music.FloatingLyrics.Mode.ALTERNATE, v -> "cobalmoon.lyrics.mode." + v.name().toLowerCase(java.util.Locale.ROOT)));
+        public final dev.cobalmoon.api.setting.StringSetting lyricsOrder = setting(new dev.cobalmoon.api.setting.StringSetting(
+                "lyrics_order", "cobalmoon.lyrics.order", "LEFT,RIGHT,UP_LEFT,UP_RIGHT", 160));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsMax = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_max", "cobalmoon.lyrics.max", 6, 1, 16, 1));
+        public final dev.cobalmoon.api.setting.NumberSetting lyricsSpread = setting(new dev.cobalmoon.api.setting.NumberSetting("lyrics_spread", "cobalmoon.lyrics.spread", 0.45, 0.1, 3, 0.05));
+        public final BooleanSetting lyricsFadeOld = setting(new BooleanSetting("lyrics_fade_old", "cobalmoon.lyrics.fade_old", true));
+        public final BooleanSetting lyricsHighlight = setting(new BooleanSetting("lyrics_highlight", "cobalmoon.lyrics.highlight", true));
+        /** Optional: look songs without a local file up on LRCLIB (off unless you switch it on). */
+        public final BooleanSetting lyricsOnline = setting(new BooleanSetting("lyrics_online", "cobalmoon.lyrics.online", false));
+
+        private final dev.cobalmoon.core.music.FloatingLyrics floating = new dev.cobalmoon.core.music.FloatingLyrics(
+                net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("cobalmoon/lyrics"));
+        private static Music instance;
+
+        public static Music module() { return instance; }
+
+        public dev.cobalmoon.core.music.FloatingLyrics floating() { return floating; }
+
+        /** The Floating Lyrics settings, in the order the panel shows them. */
+        public java.util.List<dev.cobalmoon.api.setting.Setting<?>> lyricsSettings() {
+            return java.util.List.of(lyricsPlace, lyricsStack, lyricsMode, lyricsOrder, lyricsSpread, lyricsMax, lyricsFadeOld, lyricsHighlight,
+                    lyricsDistance, lyricsHeight, lyricsSide, lyricsFollow, lyricsGap, lyricsPrevious, lyricsNext,
+                    lyricsSize, lyricsColor, lyricsOpacity, lyricsShadow, lyricsGlow, lyricsGlowColor, lyricsBackground, lyricsBackgroundOpacity,
+                    lyricsSpeed, lyricsOffset, lyricsMissing);
+        }
+
+        private void refreshLyrics() {
+            boolean front = lyricsPlace.get() == LyricsPlace.FRONT;
+            lyricsDistance.setHidden(!front);
+            lyricsSide.setHidden(!front);
+            lyricsFollow.setHidden(!front);
+            lyricsGlowColor.setHidden(!lyricsGlow.get());
+            lyricsShadow.setHidden(lyricsGlow.get());
+            lyricsBackgroundOpacity.setHidden(!lyricsBackground.get());
+            boolean stacked = lyricsStack.get();
+            lyricsPrevious.setHidden(stacked);
+            lyricsNext.setHidden(stacked);
+            lyricsMode.setHidden(!stacked);
+            lyricsMax.setHidden(!stacked);
+            lyricsFadeOld.setHidden(!stacked);
+            lyricsHighlight.setHidden(!stacked);
+            lyricsSpread.setHidden(!stacked || lyricsMode.get() == dev.cobalmoon.core.music.FloatingLyrics.Mode.FIXED);
+            lyricsOrder.setHidden(true); // its own editor in the panel
+        }
+
+        /** Restores Floating Lyrics' defaults, leaving the card alone. */
+        public void resetLyrics() {
+            lyrics.reset();
+            lyricsOnline.reset();
+            for (var s : lyricsSettings()) s.reset();
+        }
+
+        /** Whether the lyrics are drawn this frame. */
+        public static boolean lyricsActive() {
+            Music m = instance;
+            return m != null && m.isEnabled() && m.lyrics.get() && !dev.cobalmoon.core.compat.Platform.hudHidden();
+        }
+
+        /** Draws the lyrics (called by each version's world render). */
+        public static void renderLyrics(dev.cobalmoon.core.music.FloatingLyrics.Sink sink, com.mojang.blaze3d.vertex.PoseStack pose,
+                                        net.minecraft.world.phys.Vec3 cam) {
+            Music m = instance;
+            if (!lyricsActive()) return;
+            m.floating.render(sink, pose, cam, NowPlaying.get().track(), m.look());
+        }
+
+        private dev.cobalmoon.core.music.FloatingLyrics.Look look() {
+            return new dev.cobalmoon.core.music.FloatingLyrics.Look(lyricsPlace.get() == LyricsPlace.ABOVE, lyricsDistance.get().floatValue(),
+                    lyricsHeight.get().floatValue(), lyricsSide.get().floatValue(), lyricsGap.get().floatValue(), lyricsSize.get().floatValue(),
+                    lyricsColor.get(), lyricsOpacity.get().floatValue(), lyricsShadow.get(), lyricsGlow.get(), lyricsGlowColor.get(),
+                    lyricsBackground.get(), lyricsBackgroundOpacity.get().floatValue(), lyricsPrevious.get(), lyricsNext.get(),
+                    lyricsSpeed.get().floatValue(), Math.round(lyricsOffset.get()), lyricsMissing.get(), lyricsFollow.get().floatValue(),
+                    new dev.cobalmoon.core.music.FloatingLyrics.Stack(lyricsStack.get(), lyricsMode.get(), dev.cobalmoon.core.music.FloatingLyrics.parseOrder(lyricsOrder.get()),
+                            (int) Math.round(lyricsMax.get()), lyricsFadeOld.get(), lyricsSpread.get().floatValue(), lyricsHighlight.get()));
+        }
+
         public Music() {
             super("music_hud", "cobalmoon.module.music_hud", "cobalmoon.module.music_hud.desc", Category.HUD);
             setting(new InfoSetting("source", () -> NowPlaying.supported()
@@ -152,12 +258,29 @@ public final class ExtraHudModules {
             l.backgroundColor = 0x8C000000 | (dev.cobalmoon.api.theme.DefaultTokens.NIGHT & 0xFFFFFF);
             l.shadow = false;
             hud(new Element(l));
-            on(Events.ClientTick.class, e -> NowPlaying.get().tick());
+            on(Events.ClientTick.class, e -> {
+                NowPlaying.get().tick();
+                if (lyrics.get()) floating.tick(NowPlaying.get().track(), lyricsOnline.get());
+            });
+            instance = this;
+            showCard.setHidden(true);
+            lyrics.setHidden(true);
+            lyricsOnline.setHidden(true);
+            lyricsOnline.onChange(v -> { if (v) floating.reload(); });
+            for (var s : lyricsSettings()) {
+                s.setHidden(true); // drawn by the Floating Lyrics section of the panel
+                s.onChange(v -> refreshLyrics());
+            }
+            lyrics.onChange(v -> { if (!v) floating.reset(); });
+            refreshLyrics();
         }
 
         @Override protected void onEnable() { NowPlaying.get().acquire(); }
 
-        @Override protected void onDisable() { NowPlaying.get().release(); }
+        @Override protected void onDisable() {
+            NowPlaying.get().release();
+            floating.reset(); // nothing of the lyrics stays loaded
+        }
 
         /** Uploads a new album cover on the render thread when the reader got one. */
         private void updateCover() {
@@ -190,7 +313,7 @@ public final class ExtraHudModules {
             @Override
             protected boolean shouldRender() {
                 NowPlaying.Track t = NowPlaying.get().track();
-                return t != null && !t.title().isBlank() && (t.playing() || !hidePaused.get());
+                return showCard.get() && t != null && !t.title().isBlank() && (t.playing() || !hidePaused.get());
             }
 
             @Override
