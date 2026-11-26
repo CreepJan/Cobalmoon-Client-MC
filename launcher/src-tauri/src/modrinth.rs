@@ -16,7 +16,11 @@ use std::path::{Component, Path, PathBuf};
 pub const API: &str = "https://api.modrinth.com/v2";
 
 /// Mods of the one-click "PvP performance" preset (Modrinth slugs). All client-side, all with Fabric builds for 26.3
-/// and 1.21.11 (checked on Modrinth). ModernFix has no build for either version yet, so it is not included.
+/// and 1.21.11, downloaded from Modrinth on the player's computer (never redistributed by us), and all run together
+/// with Cobalmoon and Iris in the compatibility game test (tests/compat). Checked 2026-11-26 and left out: ModernFix
+/// (no build for either version), More Culling (on 26.3 it breaks the Sodium version Iris needs), BadOptimizations
+/// (its render caches stop Gamma Utils from brightening the night) and Dynamic FPS (not testable: the tests run
+/// unfocused, where it stops drawing).
 pub const PVP_PRESET: &[&str] = &["sodium", "lithium", "immediatelyfast", "ferrite-core", "entityculling"];
 
 /// Optional extras that are not about performance and are not covered by Cobalmoon's own modules: Bobby (keeps chunks

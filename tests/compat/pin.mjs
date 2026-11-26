@@ -7,7 +7,15 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MODS = ["sodium", "lithium", "iris", "modmenu", "replaymod", "xaeros-minimap"];
+// Also every mod of the launcher's one-click performance preset (launcher/src-tauri/src/modrinth.rs PVP_PRESET),
+// so the preset is tested together with Cobalmoon, plus the extra performance mods it offers.
+const MODS = ["sodium", "lithium", "iris", "modmenu", "replaymod", "xaeros-minimap",
+  "immediatelyfast", "ferrite-core", "entityculling"];
+// Checked 2026-11-26 and left out:
+// - More Culling: on 26.3 it "breaks" every Sodium up to 0.9.3-beta.1, while Iris needs Sodium 0.9.x.
+// - BadOptimizations: its render caches stop Gamma Utils from brightening the night (game test fails with it).
+// - Dynamic FPS: stops drawing while the window is unfocused, as it always is in tests, so they cannot run with it.
+// - ModernFix: no Fabric build for 26.3 or 1.21.11.
 // Already present in the development runtime of the core mod, so not added again.
 const PROVIDED = new Set(["P7dR8mSH" /* fabric-api */]);
 const API = "https://api.modrinth.com/v2";

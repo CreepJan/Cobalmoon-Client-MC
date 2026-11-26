@@ -2487,10 +2487,15 @@ public final class ClientMenu {
         cy += d(6);
         section(c, Tr.of("cobalmoon.perf.profile"));
         var profiles = dev.cobalmoon.core.modules.Performance.Profile.values();
-        int g = d(6), cw = (rw - g * (profiles.length - 1)) / profiles.length, ch = d(56);
+        int g = d(6), ch = d(56);
+        // one row when the names fit, otherwise two per row (so no profile name is cut)
+        int cols = (rw - g * (profiles.length - 1)) / profiles.length < d(150) ? 2 : profiles.length;
+        int cw = (rw - g * (cols - 1)) / cols;
+        int top = cy;
         for (int i = 0; i < profiles.length; i++) {
             var p = profiles[i];
-            int x = rx + i * (cw + g);
+            int x = rx + (i % cols) * (cw + g);
+            cy = top + (i / cols) * (ch + g);
             boolean sel = pf.profile() == p, hov = hover(x, cy, cw, ch);
             if (!measuring) {
                 RoundRect.fill(c, x, cy, cw, ch, d(10), sel ? 0x402D55E0 : hov ? 0x1EA9C1FF : 0x10A9C1FF);
@@ -2502,7 +2507,25 @@ public final class ClientMenu {
             text(c, Glass.ellipsize(c, sub, cw - d(16), fs(10), false), x + d(10), cy + d(14) + fs(13), fs(10), false, FAINT);
             hit(x, cy, cw, ch, () -> { pf.chooseProfile(p); modules.markDirty(pf); });
         }
-        cy += ch + d(10);
+        cy = top + ((profiles.length + cols - 1) / cols) * (ch + g) - g + d(10);
+        infoRow(c, Tr.of("cobalmoon.perf.profile." + pf.profile().name().toLowerCase(Locale.ROOT) + ".what"), MUTED);
+
+        // beyond Cobalmoon's own limits: the game's video options and the sky, each only if you allow it
+        section(c, Tr.of("cobalmoon.perf.extras"));
+        toggleRow(c, Tr.of("cobalmoon.perf.apply_video"), pf.appliesVideo(),
+                () -> { pf.setAppliesVideo(!pf.appliesVideo()); modules.markDirty(pf); }, "perf.apply_video");
+        var video = dev.cobalmoon.core.modules.Performance.videoOf(pf.profile());
+        String videoText = Tr.of("cobalmoon.perf.apply_video.help");
+        if (video != null) {
+            videoText += " " + Tr.of("cobalmoon.perf.video_values", video.renderDistance(), Math.round(video.entityScale() * 100),
+                    Tr.of("cobalmoon.perf.particles." + video.particles().toLowerCase(Locale.ROOT)),
+                    Tr.of("cobalmoon.perf.clouds." + video.clouds().toLowerCase(Locale.ROOT)),
+                    Tr.of(video.entityShadows() ? "cobalmoon.perf.on" : "cobalmoon.perf.off"), video.biomeBlend());
+        }
+        infoRow(c, videoText, FAINT);
+        toggleRow(c, Tr.of("cobalmoon.perf.apply_sky"), pf.appliesSky(),
+                () -> { pf.setAppliesSky(!pf.appliesSky()); modules.markDirty(pf); }, "perf.apply_sky");
+        infoRow(c, Tr.of("cobalmoon.perf.apply_sky.help"), FAINT);
 
         section(c, Tr.of("cobalmoon.perf.options"));
         perfNumber(c, pf, "entity_distance", 128, "cobalmoon.perf.unit_blocks");
@@ -2517,10 +2540,32 @@ public final class ClientMenu {
             if (pf.canUndo()) { pf.undo(); modules.markDirty(pf); }
         });
 
+        // real numbers, to compare profiles in the same scene
+        section(c, Tr.of("cobalmoon.perf.measure"));
+        infoRow(c, Tr.of("cobalmoon.perf.measure.help"), FAINT);
+        buttonPair(c, Tr.of(pf.measuring() ? "cobalmoon.perf.measure.cancel" : "cobalmoon.perf.measure.start"), !pf.measuring(), () -> {
+            if (pf.measuring()) {
+                pf.cancelMeasure();
+                return;
+            }
+            String label = Tr.of("cobalmoon.perf.profile." + pf.profile().name().toLowerCase(Locale.ROOT))
+                    + (pf.appliesVideo() ? " + " + Tr.of("cobalmoon.perf.label_video") : "")
+                    + (pf.isEnabled() ? "" : " (" + Tr.of("cobalmoon.perf.label_off") + ")");
+            dev.cobalmoon.core.compat.Platform.closeScreen(); // the menu itself costs frames: measure the game alone
+            pf.startMeasure(label, 20);
+        }, Tr.of("cobalmoon.perf.measure.clear"), false, pf::clearResults);
+        for (var r : pf.results()) {
+            infoRow(c, Tr.of("cobalmoon.perf.measure.result", r.label(), Math.round(r.avgFps()), Math.round(r.onePercentLowFps()),
+                    Math.round(r.worstMs()), r.frames()), SKY);
+        }
+
         List<String> mods = dev.cobalmoon.core.modules.Performance.detectedMods();
         section(c, Tr.of("cobalmoon.perf.mods"));
         String modsText = mods.isEmpty() ? Tr.of("cobalmoon.perf.mods_none") : Tr.of("cobalmoon.perf.mods_found", String.join(", ", mods));
         if (dev.cobalmoon.core.modules.Performance.blockEntitiesBaked()) modsText += " " + Tr.of("cobalmoon.perf.mods_ebe");
+        // checked with the compatibility test: its render caches keep Gamma Utils from brightening the night
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("badoptimizations")) modsText += " " + Tr.of("cobalmoon.perf.mods_badopt");
+        if (net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("dynamic_fps")) modsText += " " + Tr.of("cobalmoon.perf.mods_dynfps");
         for (String l : Glass.wrap(c, modsText, rw, fs(11), false, 6)) {
             text(c, l, rx, cy, fs(11), false, MUTED);
             cy += fs(11) + d(4);

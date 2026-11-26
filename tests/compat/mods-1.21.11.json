@@ -2,6 +2,30 @@
   "minecraft": "1.21.11",
   "mods": [
     {
+      "slug": "entityculling",
+      "projectId": "NNAgCjsB",
+      "version": "1.12.2",
+      "file": "entityculling-fabric-1.12.2-mc1.21.11.jar",
+      "url": "https://cdn.modrinth.com/data/NNAgCjsB/versions/bTu42fvx/entityculling-fabric-1.12.2-mc1.21.11.jar",
+      "sha512": "049c01bf688fe2ddf1baba2223943b3437dea8e706982417bc4ede2547c664222a62b2842706c6789bb9853cf015544395beedd588fcd9608bf5091d8f927e9c"
+    },
+    {
+      "slug": "ferrite-core",
+      "projectId": "uXXizFIs",
+      "version": "8.2.0-fabric",
+      "file": "ferritecore-8.2.0-fabric.jar",
+      "url": "https://cdn.modrinth.com/data/uXXizFIs/versions/Ii0gP3D8/ferritecore-8.2.0-fabric.jar",
+      "sha512": "3210926a82eb32efd9bcebabe2f6c053daf5c4337eebc6d5bacba96d283510afbde646e7e195751de795ec70a2ea44fef77cb54bf22c8e57bb832d6217418869"
+    },
+    {
+      "slug": "immediatelyfast",
+      "projectId": "5ZwdcRci",
+      "version": "1.14.3+1.21.11-fabric",
+      "file": "ImmediatelyFast-Fabric-1.14.3+1.21.11.jar",
+      "url": "https://cdn.modrinth.com/data/5ZwdcRci/versions/4EwhsTu7/ImmediatelyFast-Fabric-1.14.3%2B1.21.11.jar",
+      "sha512": "2564cb28259352c3aa5759aceca62667de08a7860a40910dad40a043af851a074b2d75cef50b9fa6f1971febb3a5ecebe4067cbd4b60e63ef711b85f4bc21407"
+    },
+    {
       "slug": "iris",
       "projectId": "YL57xq9U",
       "version": "1.10.8+1.21.11-fabric",

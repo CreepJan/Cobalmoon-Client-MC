@@ -29,16 +29,27 @@ import java.util.Map;
  * Performance: draws less of what you barely see. Far entities and block entities (chests, signs, banners...) are
  * skipped, particles are capped, rain and snow can be hidden, armour stands too. Only drawing changes: nothing is
  * removed from the world, the server's simulation, movement, combat and collisions are untouched, and the game's
- * own video options are never rewritten, so turning the module off brings everything back exactly.
+ * own video options are only changed when you allow it (and "undo" puts them back), so turning the module off
+ * brings everything else back exactly.
+ *
+ * <p>Profiles: Max FPS, Balanced and Quality set Cobalmoon's own limits; optionally also the game's video options
+ * (render distance, entity distance, particles, clouds, shadows, biome blend) and the quality of Cobalmoon's custom
+ * sky. A frame measurement (average FPS, 1 % low, slowest frame) compares them in the same scene with real numbers.
  */
 public final class Performance extends Module {
-    public enum Profile { BALANCED, MAX_FPS, CUSTOM }
+    public enum Profile { MAX_FPS, BALANCED, QUALITY, CUSTOM }
 
-    /** Values a profile sets (entity, block entity distance, particles, no weather, hide armour stands). */
-    record Preset(double entity, double blockEntity, double particles, boolean noWeather, boolean hideStands) {}
+    /**
+     * Values a profile sets: entity and block entity distance, particles, no weather, hide armour stands; and, only when
+     * allowed, the game's video options and the custom sky's quality.
+     */
+    record Preset(double entity, double blockEntity, double particles, boolean noWeather, boolean hideStands,
+                  dev.cobalmoon.core.perf.VideoOptions video, String sky) {}
 
-    static final Preset BALANCED = new Preset(64, 48, 4000, false, false);
-    static final Preset MAX_FPS = new Preset(40, 24, 1000, true, true);
+    static final Preset BALANCED = new Preset(64, 48, 4000, false, false, dev.cobalmoon.core.perf.VideoOptions.BALANCED, "BALANCED");
+    static final Preset MAX_FPS = new Preset(40, 24, 1000, true, true, dev.cobalmoon.core.perf.VideoOptions.MAX_FPS, "LOW");
+    /** No Cobalmoon limits (0 = the game's own), richer video and sky. */
+    static final Preset QUALITY = new Preset(0, 0, 0, false, false, dev.cobalmoon.core.perf.VideoOptions.QUALITY, "HIGH");
 
     final EnumSetting<Profile> profile = setting(new EnumSetting<>("profile", "cobalmoon.perf.profile", Profile.BALANCED,
             p -> "cobalmoon.perf.profile." + p.name().toLowerCase(Locale.ROOT)));
@@ -49,6 +60,14 @@ public final class Performance extends Module {
     final BooleanSetting hideArmorStands = setting(new BooleanSetting("hide_armor_stands", "cobalmoon.perf.hide_armor_stands", BALANCED.hideStands()));
     final BooleanSetting limitPlayers = setting(new BooleanSetting("limit_players", "cobalmoon.perf.limit_players", false));
     final StringSetting undo = setting(new StringSetting("undo", "cobalmoon.perf.undo", "", 2000));
+    /** Opt-in: a profile also sets the game's video options (off: they are never touched). */
+    final BooleanSetting applyVideo = setting(new BooleanSetting("apply_video", "cobalmoon.perf.apply_video", false));
+    /** Opt-in: a profile also sets the custom sky's quality. */
+    final BooleanSetting applySky = setting(new BooleanSetting("apply_sky", "cobalmoon.perf.apply_sky", false));
+
+    /** Frame measurements (this session only), newest first. */
+    private final dev.cobalmoon.core.perf.FrameStats bench = new dev.cobalmoon.core.perf.FrameStats();
+    private final List<dev.cobalmoon.core.perf.FrameStats.Result> results = new ArrayList<>();
 
     private static volatile Performance instance;
     private boolean applying;
@@ -59,10 +78,12 @@ public final class Performance extends Module {
         undo.setHidden(true);
         for (Setting<?> st : valueSettings()) st.setHidden(true);
         limitPlayers.setHidden(true);
+        applyVideo.setHidden(true);
+        applySky.setHidden(true);
         profile.setHidden(true); // chosen with the profile cards in the panel
         profile.onChange(p -> {
             if (applying) return;
-            Preset preset = p == Profile.BALANCED ? BALANCED : p == Profile.MAX_FPS ? MAX_FPS : null;
+            Preset preset = presetOf(p);
             if (preset != null) applyPreset(preset);
         });
         for (Setting<?> s : valueSettings()) {
@@ -85,7 +106,12 @@ public final class Performance extends Module {
     }
 
     static Preset presetOf(Profile p) {
-        return p == Profile.MAX_FPS ? MAX_FPS : p == Profile.BALANCED ? BALANCED : null;
+        return switch (p) {
+            case MAX_FPS -> MAX_FPS;
+            case BALANCED -> BALANCED;
+            case QUALITY -> QUALITY;
+            case CUSTOM -> null;
+        };
     }
 
     boolean matches(Preset p) {
@@ -100,6 +126,83 @@ public final class Performance extends Module {
         if (p == profile.get()) return;
         rememberForUndo();
         profile.set(p);
+        applyExtras(presetOf(p)); // only here, from your choice: never when the config loads
+    }
+
+    /** The game's video options and the sky's quality of a profile, each only when allowed. */
+    private void applyExtras(Preset p) {
+        if (p == null) return;
+        if (applyVideo.get()) p.video().apply();
+        if (applySky.get()) setSkyQuality(p.sky());
+    }
+
+    private static void setSkyQuality(String name) {
+        var a = dev.cobalmoon.core.atmosphere.Atmosphere.get();
+        if (a == null || name == null) return;
+        try {
+            a.state().quality = dev.cobalmoon.core.atmosphere.AtmosphereState.Quality.valueOf(name);
+            a.save();
+        } catch (IllegalArgumentException ignored) {
+            // not a quality: leave it
+        }
+    }
+
+    public boolean appliesVideo() { return applyVideo.get(); }
+
+    public boolean appliesSky() { return applySky.get(); }
+
+    /** Allows (and applies now) or stops a profile setting the game's video options; undo can put the old ones back. */
+    public void setAppliesVideo(boolean on) {
+        applyVideo.set(on);
+        Preset p = presetOf(profile.get());
+        if (on && p != null) {
+            rememberForUndo();
+            p.video().apply();
+        }
+    }
+
+    /** Allows (and applies now) or stops a profile setting the custom sky's quality. */
+    public void setAppliesSky(boolean on) {
+        applySky.set(on);
+        Preset p = presetOf(profile.get());
+        if (on && p != null) {
+            rememberForUndo();
+            setSkyQuality(p.sky());
+        }
+    }
+
+    /** What a profile's video options would be (for the panel). */
+    public static dev.cobalmoon.core.perf.VideoOptions videoOf(Profile p) {
+        Preset preset = presetOf(p);
+        return preset == null ? null : preset.video();
+    }
+
+    // ---- frame measurement -------------------------------------------------------------------------
+
+    /** Starts measuring the next {@code seconds} of frames, named after the current profile and options. */
+    public void startMeasure(String label, double seconds) {
+        bench.start(label, seconds, System.nanoTime());
+    }
+
+    public boolean measuring() { return bench.running(); }
+
+    public float measureProgress() { return bench.progress(System.nanoTime()); }
+
+    public void cancelMeasure() { bench.cancel(); }
+
+    public List<dev.cobalmoon.core.perf.FrameStats.Result> results() { return results; }
+
+    public void clearResults() { results.clear(); }
+
+    /** Once per drawn frame (from the HUD hook); works with the module on or off, so both can be compared. */
+    public static void frame() {
+        Performance m = instance;
+        if (m == null || !m.bench.running()) return;
+        var r = m.bench.frame(System.nanoTime());
+        if (r != null) {
+            m.results.add(0, r);
+            while (m.results.size() > 8) m.results.remove(m.results.size() - 1);
+        }
     }
 
     private void applyPreset(Preset p) {
@@ -121,6 +224,16 @@ public final class Performance extends Module {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("profile", profile.get().name());
         for (Setting<?> s : valueSettings()) m.put(s.key(), s.toJson());
+        if (applyVideo.get()) {
+            try {
+                m.put("video", dev.cobalmoon.core.perf.VideoOptions.current().toJson());
+            } catch (RuntimeException | LinkageError ignored) {
+                // no game yet (unit tests)
+            }
+        }
+        if (applySky.get() && dev.cobalmoon.core.atmosphere.Atmosphere.get() != null) {
+            m.put("sky", dev.cobalmoon.core.atmosphere.Atmosphere.quality().name());
+        }
         undo.set(GSON.toJson(m));
     }
 
@@ -140,6 +253,9 @@ public final class Performance extends Module {
                 }
             }
             for (Setting<?> s : valueSettings()) if (m.containsKey(s.key())) s.fromJson(m.get(s.key()));
+            var video = dev.cobalmoon.core.perf.VideoOptions.fromJson(m.get("video"));
+            if (video != null) video.apply();
+            if (m.get("sky") instanceof String sky) setSkyQuality(sky);
         } finally {
             applying = false;
         }
@@ -226,7 +342,7 @@ public final class Performance extends Module {
         String[][] known = {{"sodium", "Sodium"}, {"iris", "Iris"}, {"lithium", "Lithium"}, {"immediatelyfast", "ImmediatelyFast"},
                 {"entityculling", "EntityCulling"}, {"moreculling", "More Culling"}, {"ferritecore", "FerriteCore"},
                 {"modernfix", "ModernFix"}, {"c2me", "C2ME"}, {"enhancedblockentities", "Enhanced Block Entities"},
-                {"particlerain", "Particle Rain"}, {"dynamic_fps", "Dynamic FPS"}};
+                {"particlerain", "Particle Rain"}, {"dynamic_fps", "Dynamic FPS"}, {"badoptimizations", "BadOptimizations"}};
         FabricLoader l = FabricLoader.getInstance();
         for (String[] k : known) if (l.isModLoaded(k[0])) out.add(k[1]);
         return out;

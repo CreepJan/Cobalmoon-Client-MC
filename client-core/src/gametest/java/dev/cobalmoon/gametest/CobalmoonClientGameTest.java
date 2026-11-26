@@ -1227,6 +1227,55 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(8);
             ctx.takeScreenshot("cobalmoon-menu-performance");
             ctx.runOnClient(mc -> Platform.closeScreen());
+            // profiles may set the game's video options only when allowed; undo puts yours back
+            int renderBefore = ctx.computeOnClient(mc -> mc.options.renderDistance().get());
+            ctx.runOnClient(mc -> {
+                var pf = (dev.cobalmoon.core.modules.Performance) module("performance");
+                pf.setEnabled(true);
+                pf.chooseProfile(dev.cobalmoon.core.modules.Performance.Profile.BALANCED);
+                pf.chooseProfile(dev.cobalmoon.core.modules.Performance.Profile.QUALITY);
+            });
+            check(ctx.computeOnClient(mc -> mc.options.renderDistance().get()) == renderBefore, "not allowed: the video options stay yours");
+            ctx.runOnClient(mc -> {
+                var pf = (dev.cobalmoon.core.modules.Performance) module("performance");
+                pf.chooseProfile(dev.cobalmoon.core.modules.Performance.Profile.CUSTOM); // Custom never touches video
+                pf.setAppliesVideo(true);
+                pf.chooseProfile(dev.cobalmoon.core.modules.Performance.Profile.MAX_FPS);
+            });
+            check(ctx.computeOnClient(mc -> mc.options.renderDistance().get() == 8
+                    && mc.options.cloudStatus().get() == net.minecraft.client.CloudStatus.OFF), "allowed: Max FPS sets the video options");
+            ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.Performance) module("performance")).undo());
+            check(ctx.computeOnClient(mc -> mc.options.renderDistance().get()) == renderBefore, "undo brings your video options back");
+            // a real frame measurement
+            ctx.runOnClient(mc -> {
+                var pf = (dev.cobalmoon.core.modules.Performance) module("performance");
+                pf.setAppliesVideo(false);
+                pf.clearResults();
+                pf.startMeasure("test", 1.0);
+            });
+            ctx.waitTicks(40);
+            // Dynamic FPS (compat run) slows or stops drawing while the window is not focused, as in tests: no frames to count
+            if (!FabricLoader.getInstance().isModLoaded("dynamic_fps")) check(ctx.computeOnClient(mc -> {
+                var r = ((dev.cobalmoon.core.modules.Performance) module("performance")).results();
+                return !r.isEmpty() && r.get(0).frames() > 5 && r.get(0).avgFps() > 0 && r.get(0).onePercentLowFps() <= r.get(0).avgFps();
+            }), "the measurement counts real frames");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("performance"));
+                menu.openSetting(new dev.cobalmoon.core.editor.SettingSearch.Entry(module("performance"),
+                        module("performance").setting("apply_video"), "", ""));
+            });
+            ctx.waitTicks(12);
+            ctx.takeScreenshot("cobalmoon-menu-performance-measure");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var pf = (dev.cobalmoon.core.modules.Performance) module("performance");
+                pf.chooseProfile(dev.cobalmoon.core.modules.Performance.Profile.BALANCED);
+                pf.setEnabled(false);
+            });
             server.runCommand("weather clear");
             server.runCommand("kill @e[type=minecraft:pig]");
             server.runCommand("kill @e[type=minecraft:armor_stand]");

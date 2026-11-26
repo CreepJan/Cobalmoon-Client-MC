@@ -241,6 +241,12 @@ public final class CobalmoonClient implements ClientModInitializer {
 
         TitleBranding.register(api);
         Platform.registerHud(c -> {
+            dev.cobalmoon.core.modules.Performance.frame(); // frame measurement, if one is running
+            var perf = dev.cobalmoon.core.modules.Performance.module();
+            if (perf != null && perf.measuring()) {
+                String m = dev.cobalmoon.core.ui.Tr.of("cobalmoon.perf.measuring", Math.round(perf.measureProgress() * 100));
+                c.text(m, (c.screenWidth() - c.textWidth(m)) / 2, c.screenHeight() - 70, 0xFF9DB6FF, true);
+            }
             if (Platform.isEditorOpen()) return;
             var dmg = dev.cobalmoon.core.modules.DamageNumbers.module();
             if (dmg != null) dmg.drawHud(c); // under the HUD elements, so it never covers them
