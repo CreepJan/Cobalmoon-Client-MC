@@ -1575,6 +1575,7 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.BlockOverlay bo) overlayEditor(c, bo);
         if (m instanceof dev.cobalmoon.core.modules.CustomGlint cg) glintEditor(c, cg);
         if (m instanceof dev.cobalmoon.core.modules.TargetRing tr) ringEditor(c, tr);
+        if (m instanceof dev.cobalmoon.core.modules.TargetEffects te) targetEffectsEditor(c, te);
         if (m instanceof dev.cobalmoon.core.modules.HitColorModule hc) hitColorEditor(c, hc);
         if (m instanceof dev.cobalmoon.core.modules.FreeLook fl) freeLookEditor(c, fl);
         if (m instanceof ChatMacros cm) chatMacrosEditor(c, cm);
@@ -1752,7 +1753,7 @@ public final class ClientMenu {
         } else if (els.isEmpty() && m.settings().stream().allMatch(Setting::isHidden) && !(m instanceof ViewModel) && !(m instanceof dev.cobalmoon.core.modules.Saturation)
                 && !(m instanceof dev.cobalmoon.core.modules.MotionBlur) && !(m instanceof dev.cobalmoon.core.modules.Performance)
                 && !(m instanceof dev.cobalmoon.core.modules.MouseTweaks) && !(m instanceof dev.cobalmoon.core.modules.VisualRatio)
-                && !(m instanceof dev.cobalmoon.core.modules.GammaUtils)) {
+                && !(m instanceof dev.cobalmoon.core.modules.GammaUtils) && !(m instanceof dev.cobalmoon.core.modules.TargetEffects)) {
             infoRow(c, Tr.of("cobalmoon.editor.no_settings"), FAINT);
         }
         shareRows(c, m);
@@ -3491,6 +3492,87 @@ public final class ClientMenu {
             modules.markDirty(tr);
         });
         infoRow(c, Tr.of("cobalmoon.trails.help"), FAINT);
+    }
+
+    // ---- Target Effects ------------------------------------------------------------------------------------
+
+    /** Preview with the six styles to pick from, then the style's own settings, then the common ones by section. */
+    private void targetEffectsEditor(GuiCanvas c, dev.cobalmoon.core.modules.TargetEffects te) {
+        infoRow(c, Tr.of("cobalmoon.tfx.local"), MUTED);
+        section(c, Tr.of("cobalmoon.menu.preview"));
+        int bh = d(190);
+        if (!measuring) targetEffectsPreview(c, rx, cy, rw, bh, te);
+        cy += bh + d(10);
+
+        section(c, Tr.of("cobalmoon.tfx.style"));
+        var styles = dev.cobalmoon.core.target.TargetFx.Style.values();
+        int g = d(6), cols = rw < d(460) ? 2 : 3, bw = (rw - g * (cols - 1)) / cols, bhh = d(32);
+        for (int i = 0; i < styles.length; i++) {
+            var s = styles[i];
+            int col = i % cols, bx = rx + col * (bw + g), by = cy + (i / cols) * (bhh + g);
+            boolean sel = te.style() == s;
+            String name = Tr.of("cobalmoon.tfx.style." + s.name().toLowerCase(Locale.ROOT));
+            if (!measuring) Glass.button(c, bx, by, bw, bhh, Glass.ellipsize(c, name, bw - d(12), fs(12), true), sel, hover(bx, by, bw, bhh), true, fs(12));
+            hit(bx, by, bw, bhh, () -> { te.setStyle(s); modules.markDirty(te); });
+        }
+        cy += ((styles.length + cols - 1) / cols) * (bhh + g) + d(4);
+        String key = te.style().name().toLowerCase(Locale.ROOT);
+        infoRow(c, Tr.of("cobalmoon.tfx.style." + key + ".help"), FAINT);
+        for (Setting<?> s : te.styleSettings(te.style())) settingRow(c, s, te);
+
+        String[] titles = {"cobalmoon.tfx.section.general", "cobalmoon.tfx.section.color", "cobalmoon.tfx.section.size",
+                "cobalmoon.tfx.section.animation", "cobalmoon.tfx.section.performance"};
+        var sections = te.commonSections(te.style());
+        for (int i = 0; i < sections.size(); i++) {
+            section(c, Tr.of(titles[i]));
+            if (i == 1) infoRow(c, Tr.of("cobalmoon.tfx.colors." + key), FAINT);
+            for (Setting<?> s : sections.get(i)) settingRow(c, s, te);
+            if (i == 4) infoRow(c, Tr.of("cobalmoon.tfx.quality.help"), FAINT);
+        }
+        section(c, Tr.of("cobalmoon.tfx.section.reset"));
+        buttonPair(c, Tr.of("cobalmoon.tfx.reset_style"), false, () -> { te.resetStyle(); modules.markDirty(te); },
+                Tr.of("cobalmoon.tfx.reset_all"), false, () -> { te.resetAll(); modules.markDirty(te); });
+    }
+
+    /** A standing figure seen from a little above, with the chosen style drawn by the module itself (same geometry as in game). */
+    private void targetEffectsPreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.TargetEffects te) {
+        RoundRect.gradient(c, x, y, w, h, d(10), 0xE6142046, 0xE6070C1C);
+        RoundRect.ring(c, x, y, w, h, d(10), BORDER);
+        long now = System.nanoTime();
+        float cx = x + w / 2f, base = y + h * 0.84f;
+        float scale = Math.min(w / 3.2f, h / 2.45f);
+        double e = Math.toRadians(14);
+        float ce = (float) Math.cos(e), se = (float) Math.sin(e);
+        double[] cam = {0, 0.9 + 6 * se, 6 * ce};
+        c.clip(x + 1, y + 1, x + w - 1, y + h - 1);
+        try {
+            // the figure (under the effect)
+            double walk = te.previewWalk(now);
+            float fx = cx + (float) walk * scale;
+            int fw = Math.max(6, Math.round(scale * 0.6f)), fh = Math.round(scale * 1.8f * ce);
+            RoundRect.fill(c, Math.round(fx - fw / 2f), Math.round(base - fh), fw, fh, Math.max(2, fw / 4), 0xF0101828);
+            RoundRect.fill(c, Math.round(fx - fw * 0.32f), Math.round(base - fh), Math.round(fw * 0.64f), Math.round(fw * 0.64f), Math.max(2, fw / 5), 0xF0182238);
+            boolean on = te.isEnabled();
+            te.preview(now, cam, (xyz, c0, c1, c2, c3) -> {
+                float[][] pts = new float[4][];
+                for (int k = 0; k < 4; k++) {
+                    double px = xyz[k * 3] + cam[0], py = xyz[k * 3 + 1] + cam[1], pz = xyz[k * 3 + 2] + cam[2];
+                    pts[k] = new float[]{cx + (float) px * scale, base - (float) py * scale * ce + (float) pz * scale * se};
+                }
+                int argb = dev.cobalmoon.core.landing.LandingGeometry.mixArgb(dev.cobalmoon.core.landing.LandingGeometry.mixArgb(c0, c1),
+                        dev.cobalmoon.core.landing.LandingGeometry.mixArgb(c2, c3));
+                if ((argb >>> 24) < 4) return;
+                if (!on) argb = (argb & 0x00FFFFFF) | (((argb >>> 24) / 3) << 24);
+                previewQuad(c, pts, argb);
+            });
+            if (!on) {
+                String s = Tr.of("cobalmoon.menu.preview_off");
+                int sw = Math.min(w - d(20), c.uiWidth(s, fs(11), false));
+                c.uiText(Glass.ellipsize(c, s, w - d(20), fs(11), false), x + (w - sw) / 2, y + d(10), fs(11), false, FAINT);
+            }
+        } finally {
+            c.endClip();
+        }
     }
 
     /** The trail of a walker going round a figure of eight, seen from a little above, with the same settings as in game. */

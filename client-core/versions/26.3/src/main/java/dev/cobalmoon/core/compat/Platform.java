@@ -125,6 +125,17 @@ public final class Platform {
         });
     }
 
+    /** Target Effects: with the level's other geometry (depth-tested, so walls hide it); nothing when there is no target. */
+    public static void registerTargetEffects() {
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.TargetEffects.module();
+            if (m == null || !m.isEnabled() || !m.busy()) return;
+            var cam = ctx.levelState().cameraRenderState.pos;
+            ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads(),
+                    (p, vc) -> m.draw(p, vc, cam));
+        });
+    }
+
     /** Trails: your trail, with the level's other geometry (depth-tested, so walls hide it). */
     public static void registerTrails() {
         net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {

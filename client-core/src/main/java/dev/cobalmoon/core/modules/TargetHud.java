@@ -126,10 +126,8 @@ public final class TargetHud extends Module {
 
     /** The player or mob under the crosshair (the game's own pick, so never through walls), if you can see it. */
     LivingEntity target(Minecraft mc, LocalPlayer me) {
-        if (!(mc.hitResult instanceof EntityHitResult hit)) return null;
-        Entity e = hit.getEntity();
-        if (!(e instanceof LivingEntity le) || e instanceof ArmorStand || !le.isAlive() || le.isInvisibleTo(me)) return null;
-        return accepts(e instanceof Player) ? le : null;
+        LivingEntity le = dev.cobalmoon.core.target.CrosshairTarget.living(mc, me);
+        return le != null && accepts(le instanceof Player) ? le : null;
     }
 
     boolean accepts(boolean player) {

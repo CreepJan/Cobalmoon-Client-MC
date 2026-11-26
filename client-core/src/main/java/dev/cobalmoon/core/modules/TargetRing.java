@@ -182,14 +182,12 @@ public final class TargetRing extends Module {
     public Entity target() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer p = mc.player;
-        if (p == null || !(mc.hitResult instanceof EntityHitResult hit)) return null;
-        Entity e = hit.getEntity();
-        return accepts(e, p) ? e : null;
+        Entity e = dev.cobalmoon.core.target.CrosshairTarget.living(mc, p);
+        return e != null && accepts(e, p) ? e : null;
     }
 
     boolean accepts(Entity e, Player viewer) {
-        if (!(e instanceof LivingEntity living) || e instanceof ArmorStand || !living.isAlive()) return false;
-        if (e.isInvisibleTo(viewer)) return false;
+        if (!dev.cobalmoon.core.target.CrosshairTarget.eligible(e, viewer)) return false;
         boolean player = e instanceof Player;
         return switch (targets.get()) {
             case PLAYERS -> player;

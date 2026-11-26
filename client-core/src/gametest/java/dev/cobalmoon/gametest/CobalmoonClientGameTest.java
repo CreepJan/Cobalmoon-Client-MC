@@ -3516,6 +3516,67 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             check(ctx.computeOnClient(mc -> Platform.screen() == null), "nothing of the loading screen stays in game");
         }
 
+        // --- Target Effects: the six styles on a mob under the crosshair; it fades when you look away; mobs can be turned off.
+        if (runs("Target Effects")) {
+            server.runCommand("time set 18000");
+            server.runCommand("tp @p 240.5 -60 240.5 0 15");
+            server.runCommand("summon minecraft:zombie 240.5 -60 243.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}");
+            ctx.runOnClient(mc -> {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                mc.player.setYRot(0f);
+                mc.player.setXRot(28f);
+                var te = (dev.cobalmoon.core.modules.TargetEffects) module("target_effects");
+                te.setEnabled(true);
+            });
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult), "the zombie is under the crosshair");
+            for (var style : dev.cobalmoon.core.target.TargetFx.Style.values()) {
+                long before = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetEffects.quadsDrawn());
+                ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.TargetEffects) module("target_effects")).setStyle(style));
+                ctx.waitTicks(style == dev.cobalmoon.core.target.TargetFx.Style.SCAN ? 5 : 14);
+                ctx.takeScreenshot("cobalmoon-tfx-" + style.name().toLowerCase(java.util.Locale.ROOT));
+                long after = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetEffects.quadsDrawn());
+                check(after > before, style + " draws around the target");
+            }
+            checkShadersCompiled();
+            // looking away: it fades out and nothing is left
+            ctx.runOnClient(mc -> mc.player.setYRot(180f));
+            ctx.waitTicks(15);
+            check(ctx.computeOnClient(mc -> !((dev.cobalmoon.core.modules.TargetEffects) module("target_effects")).busy()), "gone after looking away");
+            // mobs off: the zombie gets nothing
+            ctx.runOnClient(mc -> {
+                var te = (dev.cobalmoon.core.modules.TargetEffects) module("target_effects");
+                te.setting("mobs").fromJson(false);
+                mc.player.setYRot(0f);
+            });
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> !((dev.cobalmoon.core.modules.TargetEffects) module("target_effects")).busy()), "mobs off: no effect on the zombie");
+            // the panel, with the preview
+            ctx.runOnClient(mc -> {
+                var te = (dev.cobalmoon.core.modules.TargetEffects) module("target_effects");
+                te.setting("mobs").fromJson(true);
+                te.setStyle(dev.cobalmoon.core.target.TargetFx.Style.ORBIT);
+            });
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("target_effects"));
+            });
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-menu-tfx");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                var te = (dev.cobalmoon.core.modules.TargetEffects) module("target_effects");
+                te.resetAll();
+                te.setEnabled(false);
+            });
+            server.runCommand("kill @e[type=minecraft:zombie]");
+            server.runCommand("time set 6000");
+            ctx.waitTicks(3);
+        }
+
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
         if (runs("RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.")) {
             HudElement rgbFps = module("fps").hudElements().get(0);
