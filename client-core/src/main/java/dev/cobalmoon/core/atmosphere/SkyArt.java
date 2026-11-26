@@ -153,7 +153,7 @@ public final class SkyArt {
                 float wu = u + (fbm(warp, u, v) - 0.5f) * 0.35f, wv = v + (fbm(warp, v, u) - 0.5f) * 0.35f;
                 float n = fbm(base, wu, wv);
                 float ridge = 1f - Math.abs(2f * n - 1f);
-                float a = core ? (float) Math.pow(ridge, 18) * 1.1f : (float) Math.pow(ridge, 5) * 0.75f;
+                float a = core ? (float) Math.pow(ridge, 26) * 1.15f : (float) Math.pow(ridge, 24) * 0.5f + (float) Math.pow(ridge, 60) * 0.3f;
                 out[y * w + x] = argb(Math.min(1f, a) * fade);
             }
         }

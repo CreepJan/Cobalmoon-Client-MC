@@ -29,6 +29,8 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext ctx) {
+        // Silent: the test plays music, hits and menu sounds that nobody needs to hear (it never checks audio).
+        ctx.runOnClient(mc -> mc.options.getSoundSourceOptionInstance(net.minecraft.sounds.SoundSource.MASTER).set(0.0));
         // Spanish has the longest UI strings: run the visual checks in it.
         java.util.concurrent.CompletableFuture<?> reload = ctx.computeOnClient(mc -> {
             mc.getLanguageManager().setSelected("es_es");
@@ -36,7 +38,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         });
         ctx.waitFor(mc -> reload.isDone(), 20 * 60);
 
-        titleScreenChecks(ctx);
+        if (!filtered()) titleScreenChecks(ctx);
 
         // Compatibility run (-Pcompat): every pinned third-party mod must actually be loaded.
         if (System.getProperty("cobalmoon.compat") != null) {
@@ -61,6 +63,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
                 ctx.takeScreenshot("cobalmoon-compat-world");
             }
 
+            if (!filtered()) {
             // 1. Defaults: all built-in modules registered; FPS/CPS/keystrokes (and zoom) on, the rest off.
             List<String> ids = ctx.computeOnClient(mc -> Cobalmoon.api().modules().all().stream().map(Module::id).toList());
             check(ids.containsAll(List.of("fps", "cps", "keystrokes", "coordinates", "crosshair", "ping", "combo", "reach", "crits",
@@ -258,8 +261,10 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             check(!module("cps").hudElements().get(0).isVisible(), "disabled module hidden");
             ctx.waitTicks(2);
             ctx.takeScreenshot("cobalmoon-hud-after");
+            }
 
-            pvpChecks(ctx, world);
+            if (filtered()) phase5Checks(ctx, world); // only the chosen module blocks
+            else pvpChecks(ctx, world);
         }
     }
 
@@ -411,831 +416,868 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         var fights = (dev.cobalmoon.core.modules.FightAnalysisModule) module("fight_analysis");
 
         // --- Atmosphere: locked sunset, cobalt sky, stardust; then a visual storm (client only).
-        ctx.runOnClient(mc -> {
-            module("time_of_day").setting("preset").fromJson("SUNSET");
-            module("visual_weather").setting("mode").fromJson("CLEAR");
-            for (String id : List.of("time_of_day", "visual_weather", "ambient_particles")) module(id).setEnabled(true);
-        });
-        ctx.waitTicks(40);
-        ctx.takeScreenshot("cobalmoon-atmosphere");
-        ctx.runOnClient(mc -> module("visual_weather").setting("mode").fromJson("STORM"));
-        ctx.waitTicks(20);
-        check(ctx.computeOnClient(mc -> mc.level.getRainLevel(1f) == 1f && mc.level.getThunderLevel(1f) == 1f),
-                "visual storm on the client world");
-        check(ctx.computeOnClient(mc -> !mc.getSingleplayerServer().overworld().isRaining()), "server weather untouched");
-        ctx.takeScreenshot("cobalmoon-atmosphere-storm");
-        // ambient particles seen from above: spread over the 3 x 3 chunks around the player, thinning at the edge
-        ctx.runOnClient(mc -> {
-            module("visual_weather").setting("mode").fromJson("CLEAR");
-            module("time_of_day").setting("preset").fromJson("MIDNIGHT");
-            module("ambient_particles").setting("style").fromJson("COBALT");
-            module("ambient_particles").setting("density").fromJson(8);
-        });
-        double[] here = ctx.computeOnClient(mc -> new double[]{mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot(), mc.player.getXRot()});
-        String mode = ctx.computeOnClient(mc -> mc.gameMode.getPlayerMode().getName());
-        server.runCommand("gamemode spectator @p");
-        server.runCommand(String.format(java.util.Locale.ROOT, "tp @p %.3f %.3f %.3f 0 70", here[0], here[1] + 10, here[2]));
-        ctx.waitTicks(3); // the area is filled at once, not over seconds
-        ctx.takeScreenshot("cobalmoon-ambient-wide");
-        ctx.runOnClient(mc -> {
-            for (String id : List.of("time_of_day", "visual_weather", "ambient_particles")) {
-                for (var st : module(id).settings()) st.reset();
-                module(id).setEnabled(false);
-            }
-        });
-        server.runCommand(String.format(java.util.Locale.ROOT, "tp @p %.3f %.3f %.3f %.1f %.1f", here[0], here[1], here[2], here[3], here[4]));
-        server.runCommand("gamemode " + mode + " @p");
-        ctx.waitTicks(20);
+        if (runs("Atmosphere: locked sunset, cobalt sky, stardust; then a visual storm (client only).")) {
+            ctx.runOnClient(mc -> {
+                module("time_of_day").setting("preset").fromJson("SUNSET");
+                module("visual_weather").setting("mode").fromJson("CLEAR");
+                for (String id : List.of("time_of_day", "visual_weather", "ambient_particles")) module(id).setEnabled(true);
+            });
+            ctx.waitTicks(40);
+            ctx.takeScreenshot("cobalmoon-atmosphere");
+            ctx.runOnClient(mc -> module("visual_weather").setting("mode").fromJson("STORM"));
+            ctx.waitTicks(20);
+            check(ctx.computeOnClient(mc -> mc.level.getRainLevel(1f) == 1f && mc.level.getThunderLevel(1f) == 1f),
+                    "visual storm on the client world");
+            check(ctx.computeOnClient(mc -> !mc.getSingleplayerServer().overworld().isRaining()), "server weather untouched");
+            ctx.takeScreenshot("cobalmoon-atmosphere-storm");
+            // ambient particles seen from above: spread over the 3 x 3 chunks around the player, thinning at the edge
+            ctx.runOnClient(mc -> {
+                module("visual_weather").setting("mode").fromJson("CLEAR");
+                module("time_of_day").setting("preset").fromJson("MIDNIGHT");
+                module("ambient_particles").setting("style").fromJson("COBALT");
+                module("ambient_particles").setting("density").fromJson(8);
+            });
+            double[] here = ctx.computeOnClient(mc -> new double[]{mc.player.getX(), mc.player.getY(), mc.player.getZ(), mc.player.getYRot(), mc.player.getXRot()});
+            String mode = ctx.computeOnClient(mc -> mc.gameMode.getPlayerMode().getName());
+            server.runCommand("gamemode spectator @p");
+            server.runCommand(String.format(java.util.Locale.ROOT, "tp @p %.3f %.3f %.3f 0 70", here[0], here[1] + 10, here[2]));
+            ctx.waitTicks(3); // the area is filled at once, not over seconds
+            ctx.takeScreenshot("cobalmoon-ambient-wide");
+            ctx.runOnClient(mc -> {
+                for (String id : List.of("time_of_day", "visual_weather", "ambient_particles")) {
+                    for (var st : module(id).settings()) st.reset();
+                    module(id).setEnabled(false);
+                }
+            });
+            server.runCommand(String.format(java.util.Locale.ROOT, "tp @p %.3f %.3f %.3f %.1f %.1f", here[0], here[1], here[2], here[3], here[4]));
+            server.runCommand("gamemode " + mode + " @p");
+            ctx.waitTicks(20);
+        }
 
         // --- Skies: each preset in the Overworld (looking up a little so the sky fills the shot), then the world colours.
-        ctx.runOnClient(mc -> {
-            mc.player.setYRot(180f); // north: the featured moon, the eclipse and the auroras are there
-            mc.player.setXRot(-22f);
-        });
-        for (var preset : new dev.cobalmoon.core.atmosphere.SkyPreset[]{dev.cobalmoon.core.atmosphere.SkyPreset.COBALMOON,
-                dev.cobalmoon.core.atmosphere.SkyPreset.AURORA, dev.cobalmoon.core.atmosphere.SkyPreset.NEBULA,
-                dev.cobalmoon.core.atmosphere.SkyPreset.ECLIPSE, dev.cobalmoon.core.atmosphere.SkyPreset.ASTRAL_SUNSET}) {
+        if (runs("Skies: each preset in the Overworld (looking up a little so the sky fills the shot), then the world colours.")) {
+            ctx.runOnClient(mc -> {
+                mc.player.setYRot(180f); // north: the featured moon, the eclipse and the auroras are there
+                mc.player.setXRot(-22f);
+            });
+            for (var preset : new dev.cobalmoon.core.atmosphere.SkyPreset[]{dev.cobalmoon.core.atmosphere.SkyPreset.COBALMOON,
+                    dev.cobalmoon.core.atmosphere.SkyPreset.AURORA, dev.cobalmoon.core.atmosphere.SkyPreset.NEBULA,
+                    dev.cobalmoon.core.atmosphere.SkyPreset.ECLIPSE, dev.cobalmoon.core.atmosphere.SkyPreset.ASTRAL_SUNSET}) {
+                ctx.runOnClient(mc -> {
+                    var sky = dev.cobalmoon.core.atmosphere.Atmosphere.get();
+                    preset.applyTo(sky.state().of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD));
+                    sky.save();
+                });
+                ctx.waitTicks(10);
+                check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.SkyPainter.wantsLayers(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD)),
+                        preset.id + " draws its layers");
+                check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.Atmosphere.hideSun()), preset.id + " hides the sun");
+                check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.Atmosphere.skyLightFactor(1f) < 1f), preset.id + " lights the world less than full day");
+                ctx.takeScreenshot("cobalmoon-sky-" + preset.id);
+                checkShadersCompiled();
+            }
             ctx.runOnClient(mc -> {
                 var sky = dev.cobalmoon.core.atmosphere.Atmosphere.get();
-                preset.applyTo(sky.state().of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD));
+                var c = sky.state().of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD);
+                dev.cobalmoon.core.atmosphere.SkyPreset.VANILLA.applyTo(c);
+                c.saturation = 0.15f;
+                c.temperature = 1f;
+                c.contrast = 1.25f;
                 sky.save();
             });
-            ctx.waitTicks(10);
-            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.SkyPainter.wantsLayers(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD)),
-                    preset.id + " draws its layers");
-            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.Atmosphere.hideSun()), preset.id + " hides the sun");
-            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.Atmosphere.skyLightFactor(1f) < 1f), preset.id + " lights the world less than full day");
-            ctx.takeScreenshot("cobalmoon-sky-" + preset.id);
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.ColorGrade.active()), "world colour grade runs");
+            ctx.takeScreenshot("cobalmoon-world-colours");
+            ctx.runOnClient(mc -> {
+                var sky = dev.cobalmoon.core.atmosphere.Atmosphere.get();
+                sky.state().of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD).resetGrade();
+                sky.save();
+                mc.player.setXRot(0f);
+                mc.player.setYRot(0f);
+            });
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.atmosphere.ColorGrade.active()), "neutral colours: no post pass");
         }
-        ctx.runOnClient(mc -> {
-            var sky = dev.cobalmoon.core.atmosphere.Atmosphere.get();
-            var c = sky.state().of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD);
-            dev.cobalmoon.core.atmosphere.SkyPreset.VANILLA.applyTo(c);
-            c.saturation = 0.15f;
-            c.temperature = 1f;
-            c.contrast = 1.25f;
-            sky.save();
-        });
-        ctx.waitTicks(5);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.ColorGrade.active()), "world colour grade runs");
-        ctx.takeScreenshot("cobalmoon-world-colours");
-        ctx.runOnClient(mc -> {
-            var sky = dev.cobalmoon.core.atmosphere.Atmosphere.get();
-            sky.state().of(dev.cobalmoon.core.atmosphere.AtmosphereState.Dim.OVERWORLD).resetGrade();
-            sky.save();
-            mc.player.setXRot(0f);
-            mc.player.setYRot(0f);
-        });
-        ctx.waitTicks(3);
-        check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.atmosphere.ColorGrade.active()), "neutral colours: no post pass");
 
         // --- Swing animations: item categories, vanilla swing replaced only while on, first person mid-swing.
-        ctx.runOnClient(mc -> {
-            java.util.function.Function<net.minecraft.world.item.Item, dev.cobalmoon.core.modules.SwingAnimations.ItemKind> kind =
-                    i -> dev.cobalmoon.core.modules.SwingAnimations.kindOf(new net.minecraft.world.item.ItemStack(i));
-            check(kind.apply(net.minecraft.world.item.Items.DIAMOND_SWORD) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.WEAPONS, "sword is a weapon");
-            check(kind.apply(net.minecraft.world.item.Items.IRON_PICKAXE) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.TOOLS, "pickaxe is a tool");
-            check(kind.apply(net.minecraft.world.item.Items.COBBLESTONE) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.BLOCKS, "cobblestone is a block");
-            check(kind.apply(net.minecraft.world.item.Items.GOLDEN_APPLE) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.FOOD, "golden apple is food");
-            check(kind.apply(net.minecraft.world.item.Items.BOW) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.BOWS, "bow");
-            check(kind.apply(net.minecraft.world.item.Items.CROSSBOW) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.BOWS, "crossbow");
-            check(kind.apply(net.minecraft.world.item.Items.SHIELD) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.SHIELDS, "shield");
-            dev.cobalmoon.core.modules.SwingAnimations.onSwing(net.minecraft.world.InteractionHand.MAIN_HAND);
-            check(!dev.cobalmoon.core.modules.SwingAnimations.hidesVanillaSwing(net.minecraft.world.InteractionHand.MAIN_HAND), "off: vanilla swing untouched");
-            module("swing_animations").setEnabled(true);
-            module("swing_animations").setting("attack_speed").fromJson(20.0); // slow and wide, for the screenshot
-            module("swing_animations").setting("attack_amplitude").fromJson(2.0);
-            mc.player.setXRot(10f);
-        });
-        ctx.waitTicks(12); // let the previous swing finish so a new one can start
-        long framesBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.SwingAnimations.animatedFrames());
-        ctx.runOnClient(mc -> {
-            check(!mc.player.getMainHandItem().isEmpty(), "holding something: " + mc.player.getMainHandItem());
-            dev.cobalmoon.core.modules.SwingAnimations.onSwing(net.minecraft.world.InteractionHand.MAIN_HAND);
-            check(dev.cobalmoon.core.modules.SwingAnimations.hidesVanillaSwing(net.minecraft.world.InteractionHand.MAIN_HAND), "custom attack takes over the swing");
-        });
-        ctx.waitTicks(3);
-        ctx.takeScreenshot("cobalmoon-swing-attack");
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.SwingAnimations.animatedFrames()) > framesBefore,
-                "the first-person hand was animated");
-        ctx.runOnClient(mc -> {
-            module("swing_animations").setting("attack_speed").fromJson(7.0);
-            module("swing_animations").setting("attack_amplitude").fromJson(1.0);
-            module("swing_animations").setEnabled(false);
-            mc.player.setXRot(0f);
-        });
-        check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.SwingAnimations.hidesVanillaSwing(net.minecraft.world.InteractionHand.MAIN_HAND)),
-                "off again: vanilla swing back");
+        if (runs("Swing animations: item categories, vanilla swing replaced only while on, first person mid-swing.")) {
+            ctx.runOnClient(mc -> {
+                java.util.function.Function<net.minecraft.world.item.Item, dev.cobalmoon.core.modules.SwingAnimations.ItemKind> kind =
+                        i -> dev.cobalmoon.core.modules.SwingAnimations.kindOf(new net.minecraft.world.item.ItemStack(i));
+                check(kind.apply(net.minecraft.world.item.Items.DIAMOND_SWORD) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.WEAPONS, "sword is a weapon");
+                check(kind.apply(net.minecraft.world.item.Items.IRON_PICKAXE) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.TOOLS, "pickaxe is a tool");
+                check(kind.apply(net.minecraft.world.item.Items.COBBLESTONE) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.BLOCKS, "cobblestone is a block");
+                check(kind.apply(net.minecraft.world.item.Items.GOLDEN_APPLE) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.FOOD, "golden apple is food");
+                check(kind.apply(net.minecraft.world.item.Items.BOW) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.BOWS, "bow");
+                check(kind.apply(net.minecraft.world.item.Items.CROSSBOW) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.BOWS, "crossbow");
+                check(kind.apply(net.minecraft.world.item.Items.SHIELD) == dev.cobalmoon.core.modules.SwingAnimations.ItemKind.SHIELDS, "shield");
+                dev.cobalmoon.core.modules.SwingAnimations.onSwing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                check(!dev.cobalmoon.core.modules.SwingAnimations.hidesVanillaSwing(net.minecraft.world.InteractionHand.MAIN_HAND), "off: vanilla swing untouched");
+                module("swing_animations").setEnabled(true);
+                module("swing_animations").setting("attack_speed").fromJson(20.0); // slow and wide, for the screenshot
+                module("swing_animations").setting("attack_amplitude").fromJson(2.0);
+                mc.player.setXRot(10f);
+            });
+            ctx.waitTicks(12); // let the previous swing finish so a new one can start
+            long framesBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.SwingAnimations.animatedFrames());
+            ctx.runOnClient(mc -> {
+                check(!mc.player.getMainHandItem().isEmpty(), "holding something: " + mc.player.getMainHandItem());
+                dev.cobalmoon.core.modules.SwingAnimations.onSwing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                check(dev.cobalmoon.core.modules.SwingAnimations.hidesVanillaSwing(net.minecraft.world.InteractionHand.MAIN_HAND), "custom attack takes over the swing");
+            });
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-swing-attack");
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.SwingAnimations.animatedFrames()) > framesBefore,
+                    "the first-person hand was animated");
+            ctx.runOnClient(mc -> {
+                module("swing_animations").setting("attack_speed").fromJson(7.0);
+                module("swing_animations").setting("attack_amplitude").fromJson(1.0);
+                module("swing_animations").setEnabled(false);
+                mc.player.setXRot(0f);
+            });
+            check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.SwingAnimations.hidesVanillaSwing(net.minecraft.world.InteractionHand.MAIN_HAND)),
+                    "off again: vanilla swing back");
+        }
 
         // --- ViewModel: first person with a transform, the editor panel, the live preview with a sample item.
-        ctx.runOnClient(mc -> {
-            module("viewmodel").setEnabled(true);
-            var vm = dev.cobalmoon.core.modules.ViewModel.module();
-            var t = vm.state().general.main;
-            t.x = -0.25f;
-            t.y = 0.12f;
-            t.rotZ = 35f;
-            t.scale = 1.3f;
-            t.fov = 100f;
-            vm.save();
-        });
-        ctx.waitTicks(3);
-        ctx.takeScreenshot("cobalmoon-viewmodel");
-        // The item must stay put on screen whatever way you look (it follows the camera).
-        for (float[] look : new float[][]{{90f, 0f}, {200f, -50f}, {300f, 45f}}) {
+        if (runs("ViewModel: first person with a transform, the editor panel, the live preview with a sample item.")) {
             ctx.runOnClient(mc -> {
-                mc.player.setYRot(look[0]);
-                mc.player.setXRot(look[1]);
+                module("viewmodel").setEnabled(true);
+                var vm = dev.cobalmoon.core.modules.ViewModel.module();
+                var t = vm.state().general.main;
+                t.x = -0.25f;
+                t.y = 0.12f;
+                t.rotZ = 35f;
+                t.scale = 1.3f;
+                t.fov = 100f;
+                vm.save();
             });
-            ctx.waitTicks(4);
-            ctx.takeScreenshot("cobalmoon-viewmodel-look-" + (int) look[0]);
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-viewmodel");
+            // The item must stay put on screen whatever way you look (it follows the camera).
+            for (float[] look : new float[][]{{90f, 0f}, {200f, -50f}, {300f, 45f}}) {
+                ctx.runOnClient(mc -> {
+                    mc.player.setYRot(look[0]);
+                    mc.player.setXRot(look[1]);
+                });
+                ctx.waitTicks(4);
+                ctx.takeScreenshot("cobalmoon-viewmodel-look-" + (int) look[0]);
+            }
+            ctx.runOnClient(mc -> {
+                mc.player.setYRot(0f);
+                mc.player.setXRot(0f);
+            });
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("viewmodel"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-viewmodel");
+            ctx.runOnClient(mc -> {
+                Platform.currentEditor().menu().setViewModelLive(true);
+                dev.cobalmoon.core.modules.ViewModel.setPreview(true, dev.cobalmoon.core.modules.ViewModel.Sample.SWORD);
+                check(dev.cobalmoon.core.modules.ViewModel.drawnMainHand(net.minecraft.world.item.ItemStack.EMPTY).is(net.minecraft.world.item.Items.DIAMOND_SWORD),
+                        "live preview draws the sample item");
+                check(Platform.currentEditor().menu().clearView(), "the world stays sharp during the live preview");
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-viewmodel-live");
+            ctx.runOnClient(mc -> {
+                HudEditor ed = Platform.currentEditor();
+                check(ed.keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, false) && !ed.menu().viewModelLive(),
+                        "Esc leaves the live preview, not the menu");
+                check(dev.cobalmoon.core.modules.ViewModel.drawnMainHand(net.minecraft.world.item.ItemStack.EMPTY).isEmpty(), "sample gone after the preview");
+                Platform.closeScreen();
+                dev.cobalmoon.core.modules.ViewModel.module().resetAll();
+                module("viewmodel").setEnabled(false);
+            });
         }
-        ctx.runOnClient(mc -> {
-            mc.player.setYRot(0f);
-            mc.player.setXRot(0f);
-        });
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("viewmodel"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-viewmodel");
-        ctx.runOnClient(mc -> {
-            Platform.currentEditor().menu().setViewModelLive(true);
-            dev.cobalmoon.core.modules.ViewModel.setPreview(true, dev.cobalmoon.core.modules.ViewModel.Sample.SWORD);
-            check(dev.cobalmoon.core.modules.ViewModel.drawnMainHand(net.minecraft.world.item.ItemStack.EMPTY).is(net.minecraft.world.item.Items.DIAMOND_SWORD),
-                    "live preview draws the sample item");
-            check(Platform.currentEditor().menu().clearView(), "the world stays sharp during the live preview");
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-viewmodel-live");
-        ctx.runOnClient(mc -> {
-            HudEditor ed = Platform.currentEditor();
-            check(ed.keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, false) && !ed.menu().viewModelLive(),
-                    "Esc leaves the live preview, not the menu");
-            check(dev.cobalmoon.core.modules.ViewModel.drawnMainHand(net.minecraft.world.item.ItemStack.EMPTY).isEmpty(), "sample gone after the preview");
-            Platform.closeScreen();
-            dev.cobalmoon.core.modules.ViewModel.module().resetAll();
-            module("viewmodel").setEnabled(false);
-        });
 
         // --- Block Overlay: a block right in front of the crosshair gets the custom highlight instead of vanilla's.
         // Fixed coordinates (2 blocks ahead, at eye height), so the same block is removed afterwards.
-        var stonePos = ctx.computeOnClient(mc -> mc.player.blockPosition().relative(mc.player.getDirection(), 2).above());
-        server.runCommand("setblock " + stonePos.getX() + " " + stonePos.getY() + " " + stonePos.getZ() + " minecraft:stone");
-        ctx.runOnClient(mc -> {
-            mc.player.setXRot(20f);
-            module("block_overlay").setEnabled(true);
-            module("block_overlay").setting("style").fromJson("BOTH");
-            module("block_overlay").setting("thickness").fromJson(4.0);
-        });
-        ctx.waitTicks(5);
-        long overlaysBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.BlockOverlay.drawn());
-        ctx.waitTicks(5);
-        String aimed = ctx.computeOnClient(mc -> String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.BlockOverlay.drawn()) > overlaysBefore,
-                "the targeted block is highlighted (aiming at: " + aimed + ")");
-        ctx.takeScreenshot("cobalmoon-block-overlay");
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("block_overlay"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-block-overlay");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("block_overlay").setEnabled(false);
-            mc.player.setXRot(0f);
-        });
-        server.runCommand("setblock " + stonePos.getX() + " " + stonePos.getY() + " " + stonePos.getZ() + " minecraft:air");
+        if (runs("Block Overlay: a block right in front of the crosshair gets the custom highlight instead of vanilla's.")) {
+            var stonePos = ctx.computeOnClient(mc -> mc.player.blockPosition().relative(mc.player.getDirection(), 2).above());
+            server.runCommand("setblock " + stonePos.getX() + " " + stonePos.getY() + " " + stonePos.getZ() + " minecraft:stone");
+            ctx.runOnClient(mc -> {
+                mc.player.setXRot(20f);
+                module("block_overlay").setEnabled(true);
+                module("block_overlay").setting("style").fromJson("BOTH");
+                module("block_overlay").setting("thickness").fromJson(4.0);
+            });
+            ctx.waitTicks(5);
+            long overlaysBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.BlockOverlay.drawn());
+            ctx.waitTicks(5);
+            String aimed = ctx.computeOnClient(mc -> String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.BlockOverlay.drawn()) > overlaysBefore,
+                    "the targeted block is highlighted (aiming at: " + aimed + ")");
+            ctx.takeScreenshot("cobalmoon-block-overlay");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("block_overlay"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-block-overlay");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("block_overlay").setEnabled(false);
+                mc.player.setXRot(0f);
+            });
+            server.runCommand("setblock " + stonePos.getX() + " " + stonePos.getY() + " " + stonePos.getZ() + " minecraft:air");
+        }
 
         // --- Attack indicator: each style while the sword recharges; vanilla's indicator is hidden meanwhile.
-        ctx.runOnClient(mc -> {
-            module("cooldown").setEnabled(true);
-            module("cooldown").setting("hide_ready").fromJson(false);
-            module("cooldown").hudElements().get(0).layout().setScale(2f);
-        });
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.AttackIndicator.hidesVanilla()), "vanilla's attack indicator is hidden");
-        for (String st : List.of("DEFAULT", "RING", "BAR", "MINIMAL")) {
+        if (runs("Attack indicator: each style while the sword recharges; vanilla's indicator is hidden meanwhile.")) {
             ctx.runOnClient(mc -> {
-                module("cooldown").setting("style").fromJson(st);
-                mc.player.resetAttackStrengthTicker(); // client-side display only: the next swing starts charging
+                module("cooldown").setEnabled(true);
+                module("cooldown").setting("hide_ready").fromJson(false);
+                module("cooldown").hudElements().get(0).layout().setScale(2f);
             });
-            ctx.waitTicks(4);
-            var reading = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.AttackIndicator.module().read());
-            check(reading.charging() && reading.progress() > 0f && reading.progress() < 1f, st + " shows the real charge: " + reading);
-            ctx.takeScreenshot("cobalmoon-attack-" + st.toLowerCase(java.util.Locale.ROOT));
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.AttackIndicator.hidesVanilla()), "vanilla's attack indicator is hidden");
+            for (String st : List.of("DEFAULT", "RING", "BAR", "MINIMAL")) {
+                ctx.runOnClient(mc -> {
+                    module("cooldown").setting("style").fromJson(st);
+                    mc.player.resetAttackStrengthTicker(); // client-side display only: the next swing starts charging
+                });
+                ctx.waitTicks(4);
+                var reading = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.AttackIndicator.module().read());
+                check(reading.charging() && reading.progress() > 0f && reading.progress() < 1f, st + " shows the real charge: " + reading);
+                ctx.takeScreenshot("cobalmoon-attack-" + st.toLowerCase(java.util.Locale.ROOT));
+            }
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.HUD);
+                menu.select(module("cooldown"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-attack-indicator");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("cooldown").hudElements().get(0).resetLayout();
+                module("cooldown").setting("style").fromJson("DEFAULT");
+            });
         }
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.HUD);
-            menu.select(module("cooldown"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-attack-indicator");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("cooldown").hudElements().get(0).resetLayout();
-            module("cooldown").setting("style").fromJson("DEFAULT");
-        });
 
         // --- Custom Glint: an unenchanted sword gets the custom shine in first person; menu panel and live dock.
-        server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
-        server.runCommand("item replace entity @a weapon.offhand with minecraft:book");
-        ctx.runOnClient(mc -> mc.player.setXRot(0f));
-        ctx.waitTicks(30); // let the equip animation settle, so both shots show the same pose
-        ctx.takeScreenshot("cobalmoon-glint-off");
-        ctx.runOnClient(mc -> {
-            module("custom_glint").setEnabled(true);
-            module("custom_glint").setting("main_intensity").fromJson(3.0);
-            module("custom_glint").setting("main_opacity").fromJson(1.0);
-            module("custom_glint").setting("main_speed").fromJson(0.0); // still, for a stable picture
-        });
-        ctx.waitTicks(5);
-        long glintsBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CustomGlint.drawn());
-        ctx.waitTicks(5);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CustomGlint.drawn()) > glintsBefore,
-                "the held, unenchanted sword gets the custom glint");
-        ctx.takeScreenshot("cobalmoon-glint-cobalt");
-        ctx.runOnClient(mc -> module("custom_glint").setting("main_style").fromJson("PRISM"));
-        ctx.waitTicks(5);
-        ctx.takeScreenshot("cobalmoon-glint-prism");
-        ctx.runOnClient(mc -> module("custom_glint").setting("enchanted_only").fromJson(true));
-        ctx.waitTicks(3);
-        long onlyEnchanted = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CustomGlint.drawn());
-        ctx.waitTicks(5);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CustomGlint.drawn()) == onlyEnchanted,
-                "with 'enchanted only' the plain sword keeps no glint");
-        ctx.runOnClient(mc -> module("custom_glint").setting("enchanted_only").fromJson(false));
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("custom_glint"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-custom-glint");
-        ctx.runOnClient(mc -> Platform.currentEditor().menu().setGlintLive(true));
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-glint-live");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("custom_glint").setEnabled(false);
-        });
-        server.runCommand("item replace entity @a weapon.offhand with minecraft:air");
+        if (runs("Custom Glint: an unenchanted sword gets the custom shine in first person; menu panel and live dock.")) {
+            server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
+            server.runCommand("item replace entity @a weapon.offhand with minecraft:book");
+            ctx.runOnClient(mc -> mc.player.setXRot(0f));
+            ctx.waitTicks(30); // let the equip animation settle, so both shots show the same pose
+            ctx.takeScreenshot("cobalmoon-glint-off");
+            ctx.runOnClient(mc -> {
+                module("custom_glint").setEnabled(true);
+                module("custom_glint").setting("main_intensity").fromJson(3.0);
+                module("custom_glint").setting("main_opacity").fromJson(1.0);
+                module("custom_glint").setting("main_speed").fromJson(0.0); // still, for a stable picture
+            });
+            ctx.waitTicks(5);
+            long glintsBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CustomGlint.drawn());
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CustomGlint.drawn()) > glintsBefore,
+                    "the held, unenchanted sword gets the custom glint");
+            ctx.takeScreenshot("cobalmoon-glint-cobalt");
+            ctx.runOnClient(mc -> module("custom_glint").setting("main_style").fromJson("PRISM"));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-glint-prism");
+            ctx.runOnClient(mc -> module("custom_glint").setting("enchanted_only").fromJson(true));
+            ctx.waitTicks(3);
+            long onlyEnchanted = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CustomGlint.drawn());
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CustomGlint.drawn()) == onlyEnchanted,
+                    "with 'enchanted only' the plain sword keeps no glint");
+            ctx.runOnClient(mc -> module("custom_glint").setting("enchanted_only").fromJson(false));
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("custom_glint"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-custom-glint");
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().setGlintLive(true));
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-glint-live");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("custom_glint").setEnabled(false);
+            });
+            server.runCommand("item replace entity @a weapon.offhand with minecraft:air");
+        }
 
         // --- Target Ring: a ring spins under the targeted mob; effects, a custom drawing, hidden behind walls.
-        server.runCommand("kill @e[type=minecraft:villager]");
-        ctx.runOnClient(mc -> { mc.player.setXRot(0f); });
-        server.runCommand("execute as @p at @s run summon minecraft:villager ^ ^ ^2.5 {NoAI:1b,Silent:1b,Invulnerable:1b}");
-        ctx.waitTicks(10);
-        ctx.runOnClient(mc -> {
-            mc.player.setXRot(12f); // look at the villager's body
-            module("target_ring").setEnabled(true);
-        });
-        ctx.waitTicks(10);
-        long ringsBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn());
-        ctx.waitTicks(10);
-        String ringAim = ctx.computeOnClient(mc -> String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn()) > ringsBefore,
-                "the targeted villager gets a ring (aiming at: " + ringAim + ")");
-        ctx.takeScreenshot("cobalmoon-ring-circle");
-        ctx.runOnClient(mc -> {
-            var tr = module("target_ring");
-            tr.setting("shape").fromJson("STAR");
-            tr.setting("rainbow").fromJson(true);
-            tr.setting("fill").fromJson(true);
-            tr.setting("pillars").fromJson(true);
-            tr.setting("repetitions").fromJson(2);
-        });
-        ctx.waitTicks(10);
-        ctx.takeScreenshot("cobalmoon-ring-star-effects");
-        ctx.runOnClient(mc -> {
-            var tr = module("target_ring");
-            tr.setting("placement").fromJson("BODY");
-            tr.setting("shape").fromJson("HEXAGRAM");
-            tr.setting("rainbow").fromJson(false);
-            tr.setting("fill").fromJson(false);
-            tr.setting("pillars").fromJson(false);
-            tr.setting("repetitions").fromJson(1);
-        });
-        ctx.waitTicks(10);
-        ctx.takeScreenshot("cobalmoon-ring-body-hexagram");
-        ctx.runOnClient(mc -> module("target_ring").setting("shape").fromJson("CIRCLE"));
-        ctx.waitTicks(5);
-        ctx.takeScreenshot("cobalmoon-ring-body-circle");
-        ctx.runOnClient(mc -> module("target_ring").setting("placement").fromJson("GROUND"));
-        ctx.runOnClient(mc -> {
-            var tr = dev.cobalmoon.core.modules.TargetRing.module();
-            tr.setting("shape").fromJson("CUSTOM");
-            tr.setting("rainbow").fromJson(false);
-            tr.setting("pillars").fromJson(false);
-            tr.setting("repetitions").fromJson(1);
-            var ed = tr.editor();
-            ed.setTool(dev.cobalmoon.core.targetring.ShapeEditor.Tool.LINE);
-            ed.setBrush(2);
-            ed.begin(4, 4);
-            ed.drag(27, 27);
-            ed.end();
-            ed.begin(27, 4);
-            ed.drag(4, 27);
-            ed.end();
-            tr.editorChanged();
-        });
-        ctx.waitTicks(10);
-        ctx.takeScreenshot("cobalmoon-ring-custom");
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("target_ring"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-target-ring");
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            double gx = mc.getWindow().getGuiScaledWidth() * 0.82, gy = mc.getWindow().getGuiScaledHeight() * 0.5;
-            menu.mouseScrolled(gx, gy, -2.4); // down to the shape editor
-        });
-        ctx.waitTicks(10);
-        ctx.takeScreenshot("cobalmoon-menu-ring-editor");
-        ctx.runOnClient(mc -> Platform.closeScreen());
-        // Hitbox: the villager's real box is outlined; with "players only" it is not.
-        ctx.runOnClient(mc -> {
-            module("target_ring").setEnabled(false);
-            module("hitbox").setEnabled(true);
-            module("hitbox").setting("thickness").fromJson(3.0);
-        });
-        ctx.waitTicks(5);
-        long boxesBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn());
-        ctx.waitTicks(5);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn()) > boxesBefore, "the villager's hitbox is outlined");
-        ctx.takeScreenshot("cobalmoon-hitbox");
-        ctx.runOnClient(mc -> {
-            module("hitbox").setting("rainbow").fromJson(true);
-            module("hitbox").setting("opacity").fromJson(0.6);
-        });
-        ctx.waitTicks(5);
-        ctx.takeScreenshot("cobalmoon-hitbox-rainbow");
-        ctx.runOnClient(mc -> module("hitbox").setting("targets").fromJson("PLAYERS"));
-        ctx.waitTicks(3);
-        long playersOnly = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn());
-        ctx.waitTicks(5);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn()) == playersOnly,
-                "players only: no box for the villager (nor yourself in first person)");
-        ctx.runOnClient(mc -> module("hitbox").setting("targets").fromJson("BOTH"));
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("hitbox"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-hitbox");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("target_ring").setEnabled(true);
-        });
-        // a wall between: the crosshair hits the wall, so there is no target and no ring (and none through it)
-        var wallPos = ctx.computeOnClient(mc -> mc.player.blockPosition().relative(mc.player.getDirection(), 1).above());
-        server.runCommand("fill " + wallPos.getX() + " " + (wallPos.getY() - 1) + " " + wallPos.getZ() + " "
-                + wallPos.getX() + " " + (wallPos.getY() + 1) + " " + wallPos.getZ() + " minecraft:stone");
-        ctx.waitTicks(15);
-        long behindWall = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn());
-        ctx.waitTicks(10);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn()) == behindWall, "no ring for a mob behind a wall");
-        ctx.takeScreenshot("cobalmoon-ring-wall"); // the hitbox outline is on too: the wall hides it as well
-        server.runCommand("fill " + wallPos.getX() + " " + (wallPos.getY() - 1) + " " + wallPos.getZ() + " "
-                + wallPos.getX() + " " + (wallPos.getY() + 1) + " " + wallPos.getZ() + " minecraft:air");
-        ctx.runOnClient(mc -> {
-            module("target_ring").setEnabled(false);
-            module("hitbox").setEnabled(false);
-            mc.player.setXRot(0f);
-        });
-        server.runCommand("kill @e[type=minecraft:villager]");
+        if (runs("Target Ring: a ring spins under the targeted mob; effects, a custom drawing, hidden behind walls.")) {
+            server.runCommand("kill @e[type=minecraft:villager]");
+            ctx.runOnClient(mc -> { mc.player.setXRot(0f); });
+            server.runCommand("execute as @p at @s run summon minecraft:villager ^ ^ ^2.5 {NoAI:1b,Silent:1b,Invulnerable:1b}");
+            ctx.waitTicks(10);
+            ctx.runOnClient(mc -> {
+                mc.player.setXRot(12f); // look at the villager's body
+                module("target_ring").setEnabled(true);
+            });
+            ctx.waitTicks(10);
+            long ringsBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn());
+            ctx.waitTicks(10);
+            String ringAim = ctx.computeOnClient(mc -> String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn()) > ringsBefore,
+                    "the targeted villager gets a ring (aiming at: " + ringAim + ")");
+            ctx.takeScreenshot("cobalmoon-ring-circle");
+            ctx.runOnClient(mc -> {
+                var tr = module("target_ring");
+                tr.setting("shape").fromJson("STAR");
+                tr.setting("rainbow").fromJson(true);
+                tr.setting("fill").fromJson(true);
+                tr.setting("pillars").fromJson(true);
+                tr.setting("repetitions").fromJson(2);
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-ring-star-effects");
+            ctx.runOnClient(mc -> {
+                var tr = module("target_ring");
+                tr.setting("placement").fromJson("BODY");
+                tr.setting("shape").fromJson("HEXAGRAM");
+                tr.setting("rainbow").fromJson(false);
+                tr.setting("fill").fromJson(false);
+                tr.setting("pillars").fromJson(false);
+                tr.setting("repetitions").fromJson(1);
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-ring-body-hexagram");
+            ctx.runOnClient(mc -> module("target_ring").setting("shape").fromJson("CIRCLE"));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-ring-body-circle");
+            ctx.runOnClient(mc -> module("target_ring").setting("placement").fromJson("GROUND"));
+            ctx.runOnClient(mc -> {
+                var tr = dev.cobalmoon.core.modules.TargetRing.module();
+                tr.setting("shape").fromJson("CUSTOM");
+                tr.setting("rainbow").fromJson(false);
+                tr.setting("pillars").fromJson(false);
+                tr.setting("repetitions").fromJson(1);
+                var ed = tr.editor();
+                ed.setTool(dev.cobalmoon.core.targetring.ShapeEditor.Tool.LINE);
+                ed.setBrush(2);
+                ed.begin(4, 4);
+                ed.drag(27, 27);
+                ed.end();
+                ed.begin(27, 4);
+                ed.drag(4, 27);
+                ed.end();
+                tr.editorChanged();
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-ring-custom");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("target_ring"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-target-ring");
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                double gx = mc.getWindow().getGuiScaledWidth() * 0.82, gy = mc.getWindow().getGuiScaledHeight() * 0.5;
+                menu.mouseScrolled(gx, gy, -2.4); // down to the shape editor
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-menu-ring-editor");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+            // Hitbox: the villager's real box is outlined; with "players only" it is not.
+            ctx.runOnClient(mc -> {
+                module("target_ring").setEnabled(false);
+                module("hitbox").setEnabled(true);
+                module("hitbox").setting("thickness").fromJson(3.0);
+            });
+            ctx.waitTicks(5);
+            long boxesBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn());
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn()) > boxesBefore, "the villager's hitbox is outlined");
+            ctx.takeScreenshot("cobalmoon-hitbox");
+            ctx.runOnClient(mc -> {
+                module("hitbox").setting("rainbow").fromJson(true);
+                module("hitbox").setting("opacity").fromJson(0.6);
+            });
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-hitbox-rainbow");
+            ctx.runOnClient(mc -> module("hitbox").setting("targets").fromJson("PLAYERS"));
+            ctx.waitTicks(3);
+            long playersOnly = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn());
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn()) == playersOnly,
+                    "players only: no box for the villager (nor yourself in first person)");
+            ctx.runOnClient(mc -> module("hitbox").setting("targets").fromJson("BOTH"));
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("hitbox"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-hitbox");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("target_ring").setEnabled(true);
+            });
+            // a wall between: the crosshair hits the wall, so there is no target and no ring (and none through it)
+            var wallPos = ctx.computeOnClient(mc -> mc.player.blockPosition().relative(mc.player.getDirection(), 1).above());
+            server.runCommand("fill " + wallPos.getX() + " " + (wallPos.getY() - 1) + " " + wallPos.getZ() + " "
+                    + wallPos.getX() + " " + (wallPos.getY() + 1) + " " + wallPos.getZ() + " minecraft:stone");
+            ctx.waitTicks(15);
+            long behindWall = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn());
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.TargetRing.drawn()) == behindWall, "no ring for a mob behind a wall");
+            ctx.takeScreenshot("cobalmoon-ring-wall"); // the hitbox outline is on too: the wall hides it as well
+            server.runCommand("fill " + wallPos.getX() + " " + (wallPos.getY() - 1) + " " + wallPos.getZ() + " "
+                    + wallPos.getX() + " " + (wallPos.getY() + 1) + " " + wallPos.getZ() + " minecraft:air");
+            ctx.runOnClient(mc -> {
+                module("target_ring").setEnabled(false);
+                module("hitbox").setEnabled(false);
+                mc.player.setXRot(0f);
+            });
+            server.runCommand("kill @e[type=minecraft:villager]");
+        }
 
         // --- Damage Numbers: a pig loses exactly 3 health (the server's /damage) and gets it back with a heal.
-        server.runCommand("kill @e[type=minecraft:pig]");
-        ctx.runOnClient(mc -> {
-            mc.player.setXRot(10f);
-            module("damage_numbers").setEnabled(true);
-            module("damage_numbers").setting("show_heals").fromJson(true);
-            module("damage_numbers").setting("duration").fromJson(3.0);
-        });
-        server.runCommand("execute as @p at @s run summon minecraft:pig ^ ^ ^3 {NoAI:1b,Silent:1b,Health:10f}");
-        ctx.waitTicks(10);
-        long numbersBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.spawned());
-        server.runCommand("damage @e[type=minecraft:pig,limit=1] 3 minecraft:generic");
-        ctx.waitTicks(4);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.spawned()) > numbersBefore, "a number appears for the damage");
-        String shown = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.lastShown());
-        check("3.0".equals(shown), "the number is the health the client saw go: " + shown);
-        ctx.waitTicks(6);
-        ctx.takeScreenshot("cobalmoon-damage-number");
-        server.runCommand("effect give @e[type=minecraft:pig,limit=1] minecraft:instant_health 1 0");
-        ctx.waitTicks(4);
-        String healed = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.lastShown());
-        check(healed.startsWith("+"), "a heal shows with a plus: " + healed);
-        ctx.waitTicks(4);
-        ctx.takeScreenshot("cobalmoon-heal-number");
-        // Target HUD: aiming at the pig shows its card (mobs included by default); "players only" hides it.
-        ctx.runOnClient(mc -> {
-            // look straight at the pig's body (it is short and at the edge of reach)
-            var pig = mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, mc.player.getBoundingBox().inflate(6),
-                    e -> net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals("pig")).stream().findFirst().orElse(null);
-            if (pig != null) mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, pig.getBoundingBox().getCenter());
-            module("target_hud").setEnabled(true);
-        });
-        ctx.waitTicks(8);
-        String thudAim = ctx.computeOnClient(mc -> mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult ehr
-                ? ehr.getEntity().getType().toString() : String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
-        check(ctx.computeOnClient(mc -> module("target_hud").hudElements().get(0).isVisible()), "Target HUD for the pig (aiming at " + thudAim + ")");
-        ctx.takeScreenshot("cobalmoon-target-hud-mob");
-        ctx.runOnClient(mc -> module("target_hud").setting("targets").fromJson("PLAYERS"));
-        ctx.waitTicks(10);
-        check(!ctx.computeOnClient(mc -> module("target_hud").hudElements().get(0).isVisible()), "players only: no card for the pig");
-        ctx.runOnClient(mc -> module("target_hud").setting("targets").fromJson("BOTH"));
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.HUD);
-            menu.select(module("target_hud"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-target-hud");
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("damage_numbers"));
-            module("target_hud").setEnabled(false);
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-damage-numbers");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("damage_numbers").setEnabled(false);
-            mc.player.setXRot(0f);
-        });
-        server.runCommand("kill @e[type=minecraft:pig]");
+        if (runs("Damage Numbers: a pig loses exactly 3 health (the server's /damage) and gets it back with a heal.")) {
+            server.runCommand("kill @e[type=minecraft:pig]");
+            ctx.runOnClient(mc -> {
+                mc.player.setXRot(10f);
+                module("damage_numbers").setEnabled(true);
+                module("damage_numbers").setting("show_heals").fromJson(true);
+                module("damage_numbers").setting("duration").fromJson(3.0);
+            });
+            server.runCommand("execute as @p at @s run summon minecraft:pig ^ ^ ^3 {NoAI:1b,Silent:1b,Health:10f}");
+            ctx.waitTicks(10);
+            long numbersBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.spawned());
+            server.runCommand("damage @e[type=minecraft:pig,limit=1] 3 minecraft:generic");
+            ctx.waitTicks(4);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.spawned()) > numbersBefore, "a number appears for the damage");
+            String shown = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.lastShown());
+            check("3.0".equals(shown), "the number is the health the client saw go: " + shown);
+            ctx.waitTicks(6);
+            ctx.takeScreenshot("cobalmoon-damage-number");
+            server.runCommand("effect give @e[type=minecraft:pig,limit=1] minecraft:instant_health 1 0");
+            ctx.waitTicks(4);
+            String healed = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.DamageNumbers.lastShown());
+            check(healed.startsWith("+"), "a heal shows with a plus: " + healed);
+            ctx.waitTicks(4);
+            ctx.takeScreenshot("cobalmoon-heal-number");
+            // Target HUD: aiming at the pig shows its card (mobs included by default); "players only" hides it.
+            ctx.runOnClient(mc -> {
+                // look straight at the pig's body (it is short and at the edge of reach)
+                var pig = mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, mc.player.getBoundingBox().inflate(6),
+                        e -> net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals("pig")).stream().findFirst().orElse(null);
+                if (pig != null) mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, pig.getBoundingBox().getCenter());
+                module("target_hud").setEnabled(true);
+            });
+            ctx.waitTicks(8);
+            String thudAim = ctx.computeOnClient(mc -> mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult ehr
+                    ? ehr.getEntity().getType().toString() : String.valueOf(mc.hitResult == null ? null : mc.hitResult.getType()));
+            check(ctx.computeOnClient(mc -> module("target_hud").hudElements().get(0).isVisible()), "Target HUD for the pig (aiming at " + thudAim + ")");
+            ctx.takeScreenshot("cobalmoon-target-hud-mob");
+            ctx.runOnClient(mc -> module("target_hud").setting("targets").fromJson("PLAYERS"));
+            ctx.waitTicks(10);
+            check(!ctx.computeOnClient(mc -> module("target_hud").hudElements().get(0).isVisible()), "players only: no card for the pig");
+            ctx.runOnClient(mc -> module("target_hud").setting("targets").fromJson("BOTH"));
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.HUD);
+                menu.select(module("target_hud"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-target-hud");
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("damage_numbers"));
+                module("target_hud").setEnabled(false);
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-damage-numbers");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("damage_numbers").setEnabled(false);
+                mc.player.setXRot(0f);
+            });
+            server.runCommand("kill @e[type=minecraft:pig]");
+        }
 
         // --- Saturation: 0 % turns the world grey, 200 % makes it more vivid; the HUD keeps its colours.
-        ctx.runOnClient(mc -> mc.player.setXRot(0f));
-        ctx.waitTicks(5);
-        ctx.takeScreenshot("cobalmoon-saturation-100");
-        ctx.runOnClient(mc -> {
-            module("saturation").setEnabled(true);
-            ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(0);
-        });
-        ctx.waitTicks(5);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.ColorGrade.active()), "the colour pass runs for the saturation");
-        ctx.takeScreenshot("cobalmoon-saturation-0");
-        ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(200));
-        ctx.waitTicks(5);
-        ctx.takeScreenshot("cobalmoon-saturation-200");
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(40);
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("saturation"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-saturation");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(100);
-            module("saturation").setEnabled(false);
-        });
-        ctx.waitTicks(3);
-        check(!ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.ColorGrade.active()), "off again: no colour pass");
+        if (runs("Saturation: 0 % turns the world grey, 200 % makes it more vivid; the HUD keeps its colours.")) {
+            ctx.runOnClient(mc -> mc.player.setXRot(0f));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-saturation-100");
+            ctx.runOnClient(mc -> {
+                module("saturation").setEnabled(true);
+                ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(0);
+            });
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.ColorGrade.active()), "the colour pass runs for the saturation");
+            ctx.takeScreenshot("cobalmoon-saturation-0");
+            ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(200));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-saturation-200");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(40);
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("saturation"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-saturation");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                ((dev.cobalmoon.core.modules.Saturation) module("saturation")).setPercent(100);
+                module("saturation").setEnabled(false);
+            });
+            ctx.waitTicks(3);
+            check(!ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.ColorGrade.active()), "off again: no colour pass");
+        }
 
         // --- FreeLook: hold Left Alt, the camera turns, the player does not; release glides back; toggle; screens end it.
-        ctx.runOnClient(mc -> {
-            mc.player.setYRot(0f);
-            mc.player.setXRot(0f);
-            module("freelook").setEnabled(true);
-        });
-        ctx.waitTicks(2);
-        ctx.getInput().holdKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
-        ctx.waitTicks(3);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.FreeLook.capturing()), "holding Left Alt frees the camera");
-        ctx.runOnClient(mc -> dev.cobalmoon.core.modules.FreeLook.turn(900, -150)); // as if the mouse moved
-        ctx.waitTicks(3);
-        float[] yaws = ctx.computeOnClient(mc -> new float[]{mc.player.getYRot(), mc.player.getXRot(),
-                dev.cobalmoon.core.modules.FreeLook.cameraYaw(mc.player.getYRot()), dev.cobalmoon.core.modules.FreeLook.cameraPitch(mc.player.getXRot())});
-        check(yaws[0] == 0f && yaws[1] == 0f, "the player did not turn: " + yaws[0] + ", " + yaws[1]);
-        check(Math.abs(yaws[2] - 135f) < 0.01f && Math.abs(yaws[3] + 22.5f) < 0.01f, "the camera did: " + yaws[2] + ", " + yaws[3]);
-        check(ctx.computeOnClient(mc -> !mc.options.getCameraType().isFirstPerson()), "third person while free");
-        ctx.takeScreenshot("cobalmoon-freelook");
-        ctx.getInput().releaseKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
-        ctx.waitTicks(15); // the glide back takes 0.25 s
-        check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.FreeLook.overridesCamera() && mc.options.getCameraType().isFirstPerson()),
-                "released: back to the player's view and first person");
-        ctx.runOnClient(mc -> module("freelook").setting("mode").fromJson("TOGGLE"));
-        ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
-        ctx.waitTicks(3);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.FreeLook.capturing()), "toggle: one press frees the camera");
-        ctx.getInput().pressKey(RIGHT_SHIFT); // a screen opens: it must end at once
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.waitTicks(2);
-        check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.FreeLook.overridesCamera()), "opening a screen ends FreeLook");
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MOVEMENT);
-            menu.select(module("freelook"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-freelook");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("freelook").setting("mode").fromJson("HOLD");
-            module("freelook").setEnabled(false);
-        });
+        if (runs("FreeLook: hold Left Alt, the camera turns, the player does not; release glides back; toggle; screens end it.")) {
+            ctx.runOnClient(mc -> {
+                mc.player.setYRot(0f);
+                mc.player.setXRot(0f);
+                module("freelook").setEnabled(true);
+            });
+            ctx.waitTicks(2);
+            ctx.getInput().holdKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.FreeLook.capturing()), "holding Left Alt frees the camera");
+            ctx.runOnClient(mc -> dev.cobalmoon.core.modules.FreeLook.turn(900, -150)); // as if the mouse moved
+            ctx.waitTicks(3);
+            float[] yaws = ctx.computeOnClient(mc -> new float[]{mc.player.getYRot(), mc.player.getXRot(),
+                    dev.cobalmoon.core.modules.FreeLook.cameraYaw(mc.player.getYRot()), dev.cobalmoon.core.modules.FreeLook.cameraPitch(mc.player.getXRot())});
+            check(yaws[0] == 0f && yaws[1] == 0f, "the player did not turn: " + yaws[0] + ", " + yaws[1]);
+            check(Math.abs(yaws[2] - 135f) < 0.01f && Math.abs(yaws[3] + 22.5f) < 0.01f, "the camera did: " + yaws[2] + ", " + yaws[3]);
+            check(ctx.computeOnClient(mc -> !mc.options.getCameraType().isFirstPerson()), "third person while free");
+            ctx.takeScreenshot("cobalmoon-freelook");
+            ctx.getInput().releaseKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
+            ctx.waitTicks(15); // the glide back takes 0.25 s
+            check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.FreeLook.overridesCamera() && mc.options.getCameraType().isFirstPerson()),
+                    "released: back to the player's view and first person");
+            ctx.runOnClient(mc -> module("freelook").setting("mode").fromJson("TOGGLE"));
+            ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_LALT);
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.FreeLook.capturing()), "toggle: one press frees the camera");
+            ctx.getInput().pressKey(RIGHT_SHIFT); // a screen opens: it must end at once
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.waitTicks(2);
+            check(ctx.computeOnClient(mc -> !dev.cobalmoon.core.modules.FreeLook.overridesCamera()), "opening a screen ends FreeLook");
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.MOVEMENT);
+                menu.select(module("freelook"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-freelook");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("freelook").setting("mode").fromJson("HOLD");
+                module("freelook").setEnabled(false);
+            });
+        }
 
         // --- Item Physics: dropped items lie flat (on), stand and bob (off), and tumble while falling.
-        server.runCommand("kill @e[type=minecraft:item]");
-        ctx.runOnClient(mc -> { mc.player.setYRot(0f); mc.player.setXRot(55f); });
-        for (String drop : new String[]{"^-0.6 ^ ^2 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767}",
-                "^ ^ ^2.4 {Item:{id:\"minecraft:cobblestone\",count:24},PickupDelay:32767}",
-                "^0.6 ^ ^2 {Item:{id:\"minecraft:apple\",count:3},PickupDelay:32767}"}) {
-            server.runCommand("execute as @p at @s run summon minecraft:item " + drop);
+        if (runs("Item Physics: dropped items lie flat (on), stand and bob (off), and tumble while falling.")) {
+            server.runCommand("kill @e[type=minecraft:item]");
+            ctx.runOnClient(mc -> { mc.player.setYRot(0f); mc.player.setXRot(55f); });
+            for (String drop : new String[]{"^-0.6 ^ ^2 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767}",
+                    "^ ^ ^2.4 {Item:{id:\"minecraft:cobblestone\",count:24},PickupDelay:32767}",
+                    "^0.6 ^ ^2 {Item:{id:\"minecraft:apple\",count:3},PickupDelay:32767}"}) {
+                server.runCommand("execute as @p at @s run summon minecraft:item " + drop);
+            }
+            ctx.waitTicks(30); // all on the ground
+            ctx.takeScreenshot("cobalmoon-items-vanilla");
+            ctx.runOnClient(mc -> module("item_physics").setEnabled(true));
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-items-physics");
+            ctx.runOnClient(mc -> mc.player.setXRot(10f));
+            server.runCommand("execute as @p at @s run summon minecraft:item ^ ^5 ^3 {Item:{id:\"minecraft:golden_sword\",count:1},PickupDelay:32767}");
+            ctx.waitTicks(9); // mid-fall
+            ctx.takeScreenshot("cobalmoon-items-falling");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("item_physics"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-item-physics");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("item_physics").setEnabled(false);
+                mc.player.setXRot(0f);
+            });
+            server.runCommand("kill @e[type=minecraft:item]");
         }
-        ctx.waitTicks(30); // all on the ground
-        ctx.takeScreenshot("cobalmoon-items-vanilla");
-        ctx.runOnClient(mc -> module("item_physics").setEnabled(true));
-        ctx.waitTicks(5);
-        ctx.takeScreenshot("cobalmoon-items-physics");
-        ctx.runOnClient(mc -> mc.player.setXRot(10f));
-        server.runCommand("execute as @p at @s run summon minecraft:item ^ ^5 ^3 {Item:{id:\"minecraft:golden_sword\",count:1},PickupDelay:32767}");
-        ctx.waitTicks(9); // mid-fall
-        ctx.takeScreenshot("cobalmoon-items-falling");
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("item_physics"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-item-physics");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("item_physics").setEnabled(false);
-            mc.player.setXRot(0f);
-        });
-        server.runCommand("kill @e[type=minecraft:item]");
 
         // --- Motion Blur: turning fast at 100 % leaves a trail (HUD stays sharp); at 0 % the pass does not run.
-        ctx.runOnClient(mc -> {
-            mc.player.setXRot(20f);
-            module("motion_blur").setEnabled(true);
-            ((dev.cobalmoon.core.modules.MotionBlur) module("motion_blur")).setPercent(100);
-        });
-        for (int i = 0; i < 12; i++) {
-            ctx.runOnClient(mc -> mc.player.setYRot(mc.player.getYRot() + 12f));
-            ctx.waitTicks(1);
+        if (runs("Motion Blur: turning fast at 100 % leaves a trail (HUD stays sharp); at 0 % the pass does not run.")) {
+            ctx.runOnClient(mc -> {
+                mc.player.setXRot(20f);
+                module("motion_blur").setEnabled(true);
+                ((dev.cobalmoon.core.modules.MotionBlur) module("motion_blur")).setPercent(100);
+            });
+            for (int i = 0; i < 12; i++) {
+                ctx.runOnClient(mc -> mc.player.setYRot(mc.player.getYRot() + 12f));
+                ctx.waitTicks(1);
+            }
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.MotionBlur.update()), "the blur pass runs at 100 %");
+            ctx.takeScreenshot("cobalmoon-motion-blur");
+            ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.MotionBlur) module("motion_blur")).setPercent(0));
+            check(!ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.MotionBlur.update()), "at 0 % nothing is processed");
+            ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.MotionBlur) module("motion_blur")).setPercent(35));
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("motion_blur"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-motion-blur");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("motion_blur").setEnabled(false);
+                mc.player.setXRot(0f);
+            });
         }
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.MotionBlur.update()), "the blur pass runs at 100 %");
-        ctx.takeScreenshot("cobalmoon-motion-blur");
-        ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.MotionBlur) module("motion_blur")).setPercent(0));
-        check(!ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.MotionBlur.update()), "at 0 % nothing is processed");
-        ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.MotionBlur) module("motion_blur")).setPercent(35));
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("motion_blur"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-motion-blur");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("motion_blur").setEnabled(false);
-            mc.player.setXRot(0f);
-        });
 
         // --- Scoreboard: a real sidebar from the server, drawn by Cobalmoon in vanilla's order and colours.
-        server.runCommand("scoreboard objectives add cbtest dummy {\"text\":\"Cobalmoon\",\"color\":\"gold\",\"bold\":true}");
-        server.runCommand("scoreboard objectives setdisplay sidebar cbtest");
-        server.runCommand("scoreboard players set Alpha cbtest 5");
-        server.runCommand("scoreboard players set Bravo cbtest 12");
-        server.runCommand("team add cbred");
-        server.runCommand("team modify cbred color red");
-        server.runCommand("team join cbred Bravo");
-        ctx.waitTicks(5);
-        ctx.takeScreenshot("cobalmoon-scoreboard-vanilla");
-        ctx.runOnClient(mc -> module("scoreboard").setEnabled(true));
-        ctx.waitTicks(3);
-        String rows = ctx.computeOnClient(mc -> {
-            var b = dev.cobalmoon.core.modules.ScoreboardModule.read();
-            if (b == null) return "none";
-            StringBuilder sbt = new StringBuilder();
-            for (var r : b.rows()) {
-                for (var run : r.name()) sbt.append(run.text()).append('#').append(Integer.toHexString(run.rgb())).append(' ');
-                for (var run : r.value()) sbt.append(run.text());
-                sbt.append('|');
-            }
-            return sbt.toString();
-        });
-        check(rows.startsWith("Bravo#ff5555 12|Alpha#ffffffff 5|"), "server's rows, vanilla order, team colour: " + rows);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ScoreboardModule.hidesVanilla()
-                && module("scoreboard").hudElements().get(0).isVisible()), "ours replaces vanilla's sidebar");
-        ctx.takeScreenshot("cobalmoon-scoreboard");
-        ctx.runOnClient(mc -> {
-            module("scoreboard").setting("show_numbers").fromJson(false);
-            module("scoreboard").setting("custom_accent").fromJson(true);
-            module("scoreboard").setting("accent").fromJson("#FF4ADE9B");
-        });
-        ctx.waitTicks(3);
-        ctx.takeScreenshot("cobalmoon-scoreboard-no-numbers");
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.HUD);
-            menu.select(module("scoreboard"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-scoreboard");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("scoreboard").setting("show_numbers").fromJson(true);
-            module("scoreboard").setting("custom_accent").fromJson(false);
-            module("scoreboard").setEnabled(false);
-        });
-        server.runCommand("scoreboard objectives remove cbtest");
-        server.runCommand("team remove cbred");
-        ctx.waitTicks(3);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ScoreboardModule.read() == null), "no sidebar: nothing to show");
+        if (runs("Scoreboard: a real sidebar from the server, drawn by Cobalmoon in vanilla's order and colours.")) {
+            server.runCommand("scoreboard objectives add cbtest dummy {\"text\":\"Cobalmoon\",\"color\":\"gold\",\"bold\":true}");
+            server.runCommand("scoreboard objectives setdisplay sidebar cbtest");
+            server.runCommand("scoreboard players set Alpha cbtest 5");
+            server.runCommand("scoreboard players set Bravo cbtest 12");
+            server.runCommand("team add cbred");
+            server.runCommand("team modify cbred color red");
+            server.runCommand("team join cbred Bravo");
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-scoreboard-vanilla");
+            ctx.runOnClient(mc -> module("scoreboard").setEnabled(true));
+            ctx.waitTicks(3);
+            String rows = ctx.computeOnClient(mc -> {
+                var b = dev.cobalmoon.core.modules.ScoreboardModule.read();
+                if (b == null) return "none";
+                StringBuilder sbt = new StringBuilder();
+                for (var r : b.rows()) {
+                    for (var run : r.name()) sbt.append(run.text()).append('#').append(Integer.toHexString(run.rgb())).append(' ');
+                    for (var run : r.value()) sbt.append(run.text());
+                    sbt.append('|');
+                }
+                return sbt.toString();
+            });
+            check(rows.startsWith("Bravo#ff5555 12|Alpha#ffffffff 5|"), "server's rows, vanilla order, team colour: " + rows);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ScoreboardModule.hidesVanilla()
+                    && module("scoreboard").hudElements().get(0).isVisible()), "ours replaces vanilla's sidebar");
+            ctx.takeScreenshot("cobalmoon-scoreboard");
+            ctx.runOnClient(mc -> {
+                module("scoreboard").setting("show_numbers").fromJson(false);
+                module("scoreboard").setting("custom_accent").fromJson(true);
+                module("scoreboard").setting("accent").fromJson("#FF4ADE9B");
+            });
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-scoreboard-no-numbers");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.HUD);
+                menu.select(module("scoreboard"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-scoreboard");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("scoreboard").setting("show_numbers").fromJson(true);
+                module("scoreboard").setting("custom_accent").fromJson(false);
+                module("scoreboard").setEnabled(false);
+            });
+            server.runCommand("scoreboard objectives remove cbtest");
+            server.runCommand("team remove cbred");
+            ctx.waitTicks(3);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ScoreboardModule.read() == null), "no sidebar: nothing to show");
+        }
 
         // --- Configs: save the live settings, change one, see "unsaved", apply back, export and preview an import.
-        ctx.runOnClient(mc -> {
-            var cfgs = dev.cobalmoon.core.CobalmoonClient.configs();
-            try {
-                var e = cfgs.create("Game test");
-                module("fps").setEnabled(!module("fps").isEnabled());
-                Thread.sleep(600);
-                check(cfgs.activeHasChanges(), "a change shows as unsaved");
-                cfgs.apply(e.id());
-                check(cfgs.changedModules().isEmpty(), "applied: back to the saved state, but differs in " + cfgs.changedModules());
-                var preview = cfgs.preview(cfgs.export(e.id()));
-                check(!preview.modules().isEmpty() && !preview.otherVersion(), "its own code previews cleanly");
-                cfgs.duplicate(e.id(), "(copy)");
-            } catch (Exception ex) {
-                throw new AssertionError(ex);
-            }
-        });
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> Platform.currentEditor().menu().setPage(dev.cobalmoon.core.editor.ClientMenu.Page.CONFIGS));
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-configs");
-        ctx.runOnClient(mc -> Platform.closeScreen());
+        if (runs("Configs: save the live settings, change one, see \"unsaved\", apply back, export and preview an import.")) {
+            ctx.runOnClient(mc -> {
+                var cfgs = dev.cobalmoon.core.CobalmoonClient.configs();
+                try {
+                    var e = cfgs.create("Game test");
+                    module("fps").setEnabled(!module("fps").isEnabled());
+                    Thread.sleep(600);
+                    check(cfgs.activeHasChanges(), "a change shows as unsaved");
+                    cfgs.apply(e.id());
+                    check(cfgs.changedModules().isEmpty(), "applied: back to the saved state, but differs in " + cfgs.changedModules());
+                    var preview = cfgs.preview(cfgs.export(e.id()));
+                    check(!preview.modules().isEmpty() && !preview.otherVersion(), "its own code previews cleanly");
+                    cfgs.duplicate(e.id(), "(copy)");
+                } catch (Exception ex) {
+                    throw new AssertionError(ex);
+                }
+            });
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> Platform.currentEditor().menu().setPage(dev.cobalmoon.core.editor.ClientMenu.Page.CONFIGS));
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-configs");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+        }
 
         // --- Crit Sounds: a real crit (attacking while falling) plays the sound; a normal hit on the ground does not.
-        server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
-        server.runCommand("execute as @p at @s run summon minecraft:iron_golem ^ ^ ^2.2 {NoAI:1b,Silent:1b}");
-        ctx.runOnClient(mc -> module("crit_sounds").setEnabled(true));
-        ctx.waitTicks(25); // a full attack charge
-        java.util.function.Consumer<net.minecraft.client.Minecraft> aimAndHit = mc -> {
-            var golem = mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, mc.player.getBoundingBox().inflate(5),
-                    e -> net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals("iron_golem")).stream().findFirst().orElse(null);
-            if (golem == null) return;
-            mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, golem.getBoundingBox().getCenter());
-            CRIT_STATE[0] = "atAttack: ground=" + mc.player.onGround() + " dy=" + mc.player.getDeltaMovement().y + " fall=" + mc.player.fallDistance
-                    + " strength=" + mc.player.getAttackStrengthScale(0.5f) + " sprint=" + mc.player.isSprinting() + " dist=" + mc.player.distanceTo(golem);
-            mc.gameMode.attack(mc.player, golem);
-        };
-        long beforeNormal = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.played());
-        ctx.runOnClient(aimAndHit::accept); // on the ground: a normal hit
-        ctx.waitTicks(10);
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.played()) == beforeNormal, "a normal hit plays nothing");
-        ctx.waitTicks(25);
-        ctx.runOnClient(mc -> { mc.player.setSprinting(false); mc.player.jumpFromGround(); });
-        ctx.waitFor(mc -> mc.player.getDeltaMovement().y < -0.2 && !mc.player.onGround(), 40); // well into the fall (not its first tick)
-        long beforeCrit = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.played());
-        ctx.runOnClient(aimAndHit::accept);
-        ctx.waitTicks(10);
-        String critDiag = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.diagnostics()
-                + " fall=" + mc.player.fallDistance + " ground=" + mc.player.onGround() + " strength=" + mc.player.getAttackStrengthScale(0f));
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.played()) > beforeCrit, "a confirmed crit plays the sound: " + critDiag + " " + CRIT_STATE[0]);
-        ctx.takeScreenshot("cobalmoon-crit");
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.COMBAT);
-            menu.select(module("crit_sounds"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-crit-sounds");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            module("crit_sounds").setEnabled(false);
-            mc.player.setXRot(0f);
-        });
-        server.runCommand("kill @e[type=minecraft:iron_golem]");
+        if (runs("Crit Sounds: a real crit (attacking while falling) plays the sound; a normal hit on the ground does not.")) {
+            server.runCommand("item replace entity @a weapon.mainhand with minecraft:diamond_sword");
+            server.runCommand("execute as @p at @s run summon minecraft:iron_golem ^ ^ ^2.2 {NoAI:1b,Silent:1b}");
+            ctx.runOnClient(mc -> module("crit_sounds").setEnabled(true));
+            ctx.waitTicks(25); // a full attack charge
+            java.util.function.Consumer<net.minecraft.client.Minecraft> aimAndHit = mc -> {
+                var golem = mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, mc.player.getBoundingBox().inflate(5),
+                        e -> net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals("iron_golem")).stream().findFirst().orElse(null);
+                if (golem == null) return;
+                mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, golem.getBoundingBox().getCenter());
+                CRIT_STATE[0] = "atAttack: ground=" + mc.player.onGround() + " dy=" + mc.player.getDeltaMovement().y + " fall=" + mc.player.fallDistance
+                        + " strength=" + mc.player.getAttackStrengthScale(0.5f) + " sprint=" + mc.player.isSprinting() + " dist=" + mc.player.distanceTo(golem);
+                mc.gameMode.attack(mc.player, golem);
+            };
+            long beforeNormal = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.played());
+            ctx.runOnClient(aimAndHit::accept); // on the ground: a normal hit
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.played()) == beforeNormal, "a normal hit plays nothing");
+            ctx.waitTicks(25);
+            ctx.runOnClient(mc -> { mc.player.setSprinting(false); mc.player.jumpFromGround(); });
+            ctx.waitFor(mc -> mc.player.getDeltaMovement().y < -0.2 && !mc.player.onGround(), 40); // well into the fall (not its first tick)
+            long beforeCrit = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.played());
+            ctx.runOnClient(aimAndHit::accept);
+            ctx.waitTicks(10);
+            String critDiag = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.diagnostics()
+                    + " fall=" + mc.player.fallDistance + " ground=" + mc.player.onGround() + " strength=" + mc.player.getAttackStrengthScale(0f));
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.played()) > beforeCrit, "a confirmed crit plays the sound: " + critDiag + " " + CRIT_STATE[0]);
+            ctx.takeScreenshot("cobalmoon-crit");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.COMBAT);
+                menu.select(module("crit_sounds"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-crit-sounds");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("crit_sounds").setEnabled(false);
+                mc.player.setXRot(0f);
+            });
+            server.runCommand("kill @e[type=minecraft:iron_golem]");
+        }
 
         // --- Performance: far mobs, armour stands and extra particles are not drawn; no rain on screen; off = as before.
-        server.runCommand("execute as @p at @s run summon minecraft:pig ^ ^ ^20 {NoAI:1b,Silent:1b}");
-        server.runCommand("execute as @p at @s run summon minecraft:armor_stand ^1 ^ ^3");
-        server.runCommand("weather rain");
-        ctx.runOnClient(mc -> {
-            mc.player.setXRot(0f);
-            var pf = module("performance");
-            pf.setEnabled(true);
-            pf.setting("entity_distance").fromJson(8);
-            pf.setting("hide_armor_stands").fromJson(true);
-            pf.setting("no_weather").fromJson(true);
-            pf.setting("max_particles").fromJson(250);
-        });
-        ctx.waitTicks(20);
-        long[] before = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Performance.skipped());
-        server.runCommand("execute as @p at @s run particle minecraft:flame ^ ^1 ^3 1 1 1 0 2000 force");
-        ctx.waitTicks(10);
-        long[] after = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Performance.skipped());
-        check(after[0] > before[0], "the far pig and the armour stand are not drawn");
-        check(after[2] > before[2], "particles over the cap are not added");
-        check(ctx.computeOnClient(mc -> mc.level.getRainLevel(1f)) == 0f, "no rain on screen while it rains on the server");
-        check(ctx.computeOnClient(mc -> mc.level.getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class,
-                mc.player.getBoundingBox().inflate(6)).size()) == 1, "the armour stand is still in the world");
-        ctx.takeScreenshot("cobalmoon-performance");
-        ctx.runOnClient(mc -> module("performance").setEnabled(false));
-        ctx.waitTicks(40);
-        check(ctx.computeOnClient(mc -> mc.level.getRainLevel(1f)) > 0f, "off: the rain is back");
-        ctx.takeScreenshot("cobalmoon-performance-off");
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
-            menu.select(module("performance"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-performance");
-        ctx.runOnClient(mc -> Platform.closeScreen());
-        server.runCommand("weather clear");
-        server.runCommand("kill @e[type=minecraft:pig]");
-        server.runCommand("kill @e[type=minecraft:armor_stand]");
+        if (runs("Performance: far mobs, armour stands and extra particles are not drawn; no rain on screen; off = as before.")) {
+            server.runCommand("execute as @p at @s run summon minecraft:pig ^ ^ ^20 {NoAI:1b,Silent:1b}");
+            server.runCommand("execute as @p at @s run summon minecraft:armor_stand ^1 ^ ^3");
+            server.runCommand("weather rain");
+            ctx.runOnClient(mc -> {
+                mc.player.setXRot(0f);
+                var pf = module("performance");
+                pf.setEnabled(true);
+                pf.setting("entity_distance").fromJson(8);
+                pf.setting("hide_armor_stands").fromJson(true);
+                pf.setting("no_weather").fromJson(true);
+                pf.setting("max_particles").fromJson(250);
+            });
+            ctx.waitTicks(20);
+            long[] before = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Performance.skipped());
+            server.runCommand("execute as @p at @s run particle minecraft:flame ^ ^1 ^3 1 1 1 0 2000 force");
+            ctx.waitTicks(10);
+            long[] after = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Performance.skipped());
+            check(after[0] > before[0], "the far pig and the armour stand are not drawn");
+            check(after[2] > before[2], "particles over the cap are not added");
+            check(ctx.computeOnClient(mc -> mc.level.getRainLevel(1f)) == 0f, "no rain on screen while it rains on the server");
+            check(ctx.computeOnClient(mc -> mc.level.getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class,
+                    mc.player.getBoundingBox().inflate(6)).size()) == 1, "the armour stand is still in the world");
+            ctx.takeScreenshot("cobalmoon-performance");
+            ctx.runOnClient(mc -> module("performance").setEnabled(false));
+            ctx.waitTicks(40);
+            check(ctx.computeOnClient(mc -> mc.level.getRainLevel(1f)) > 0f, "off: the rain is back");
+            ctx.takeScreenshot("cobalmoon-performance-off");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.VISUAL);
+                menu.select(module("performance"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-performance");
+            ctx.runOnClient(mc -> Platform.closeScreen());
+            server.runCommand("weather clear");
+            server.runCommand("kill @e[type=minecraft:pig]");
+            server.runCommand("kill @e[type=minecraft:armor_stand]");
+        }
 
         // --- Larp Mode: FPS, CPS and Ping show simulated numbers; the scoreboard gets decorations over the real data.
-        server.runCommand("scoreboard objectives add cblarp dummy {\"text\":\"Cobalmoon\",\"color\":\"aqua\"}");
-        server.runCommand("scoreboard objectives setdisplay sidebar cblarp");
-        server.runCommand("scoreboard players set Kills cblarp 7");
-        ctx.runOnClient(mc -> {
-            for (String id : java.util.List.of("fps", "cps", "ping", "scoreboard")) module(id).setEnabled(true);
-            module("fps").setting("larp").fromJson(true);
-            module("fps").setting("larp_kind").fromJson("FIXED");
-            module("fps").setting("larp_fixed").fromJson(1337);
-            module("cps").setting("larp").fromJson(true);
-            module("ping").setting("larp").fromJson(true);
-            module("ping").setting("larp_format").fromJson("~{value}");
-            var sb = module("scoreboard");
-            sb.setting("larp").fromJson(true);
-            sb.setting("larp_header").fromJson("&bplay.cobalmoon");
-            sb.setting("larp_footer").fromJson("cobalmoon.dev");
-            sb.setting("larp_separators").fromJson(true);
-            sb.setting("larp_dots").fromJson(true);
-        });
-        ctx.waitTicks(10);
-        ctx.takeScreenshot("cobalmoon-larp");
-        check(ctx.computeOnClient(mc -> mc.getFps() != 1337), "the real frame rate is untouched");
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            module("target_hud").setEnabled(true);
-            module("target_hud").setting("larp").fromJson(true);
-            module("target_hud").setting("sample_name").fromJson("Rival_01");
-            module("target_hud").setting("sample_health").fromJson(7.5);
-            var menu = Platform.currentEditor().menu();
-            menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.HUD);
-            menu.select(module("target_hud"));
-        });
-        ctx.waitTicks(8);
-        ctx.takeScreenshot("cobalmoon-menu-larp-target-hud");
-        ctx.runOnClient(mc -> {
-            Platform.closeScreen();
-            for (String id : java.util.List.of("fps", "cps", "ping", "scoreboard", "target_hud")) module(id).setting("larp").fromJson(false);
-            for (String id : java.util.List.of("cps", "ping", "scoreboard", "target_hud")) module(id).setEnabled(false);
-        });
-        server.runCommand("scoreboard objectives remove cblarp");
+        if (runs("Larp Mode: FPS, CPS and Ping show simulated numbers; the scoreboard gets decorations over the real data.")) {
+            server.runCommand("scoreboard objectives add cblarp dummy {\"text\":\"Cobalmoon\",\"color\":\"aqua\"}");
+            server.runCommand("scoreboard objectives setdisplay sidebar cblarp");
+            server.runCommand("scoreboard players set Kills cblarp 7");
+            ctx.runOnClient(mc -> {
+                for (String id : java.util.List.of("fps", "cps", "ping", "scoreboard")) module(id).setEnabled(true);
+                module("fps").setting("larp").fromJson(true);
+                module("fps").setting("larp_kind").fromJson("FIXED");
+                module("fps").setting("larp_fixed").fromJson(1337);
+                module("cps").setting("larp").fromJson(true);
+                module("ping").setting("larp").fromJson(true);
+                module("ping").setting("larp_format").fromJson("~{value}");
+                var sb = module("scoreboard");
+                sb.setting("larp").fromJson(true);
+                sb.setting("larp_header").fromJson("&bplay.cobalmoon");
+                sb.setting("larp_footer").fromJson("cobalmoon.dev");
+                sb.setting("larp_separators").fromJson(true);
+                sb.setting("larp_dots").fromJson(true);
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-larp");
+            check(ctx.computeOnClient(mc -> mc.getFps() != 1337), "the real frame rate is untouched");
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                module("target_hud").setEnabled(true);
+                module("target_hud").setting("larp").fromJson(true);
+                module("target_hud").setting("sample_name").fromJson("Rival_01");
+                module("target_hud").setting("sample_health").fromJson(7.5);
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.HUD);
+                menu.select(module("target_hud"));
+            });
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-menu-larp-target-hud");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                for (String id : java.util.List.of("fps", "cps", "ping", "scoreboard", "target_hud")) module(id).setting("larp").fromJson(false);
+                for (String id : java.util.List.of("cps", "ping", "scoreboard", "target_hud")) module(id).setEnabled(false);
+            });
+            server.runCommand("scoreboard objectives remove cblarp");
+        }
 
         // --- Chat Macros: one press = one activation, fill opens the chat, send uses the normal chat, never in screens.
-        {
+        if (runs("Chat Macros: one press = one activation, fill opens the chat, send uses the normal chat, never in screens.")) {
             int keyG = com.mojang.blaze3d.platform.InputConstants.KEY_G, keyJ = com.mojang.blaze3d.platform.InputConstants.KEY_J;
             List<String> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
             ctx.runOnClient(mc -> {
@@ -1333,7 +1375,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Firework Fixed: gliding with a rocket in front of a block, with and without the module.
-        {
+        if (runs("Firework Fixed: gliding with a rocket in front of a block, with and without the module.")) {
             server.runCommand("gamemode survival @a");
             server.runCommand("effect give @a minecraft:resistance 60 4 true");
             server.runCommand("effect give @a minecraft:slow_falling 60 0 true");
@@ -1406,7 +1448,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Mouse Tweaks: real mouse input in the survival inventory (wheel: hotbar <-> main inventory).
-        {
+        if (runs("Mouse Tweaks: real mouse input in the survival inventory (wheel: hotbar <-> main inventory).")) {
             server.runCommand("gamemode survival @a");
             server.runCommand("clear @a");
             ctx.runOnClient(mc -> {
@@ -1521,7 +1563,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Visual Ratio: the 3D projection is stretched by exactly window aspect / chosen ratio; y stays the same.
-        {
+        if (runs("Visual Ratio: the 3D projection is stretched by exactly window aspect / chosen ratio; y stays the same.")) {
             server.runCommand("execute as @p at @s run tp @s ~ ~ ~ 0 0");
             server.runCommand("execute as @p at @s run summon minecraft:armor_stand ~ ~ ~4 {NoGravity:1b,ShowArms:1b,Tags:[\"cbratio\"]}");
             ctx.waitTicks(10);
@@ -1573,7 +1615,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Gamma Utils: at night the picture gets brighter with 1500%, G switches values, Minecraft's option is untouched.
-        {
+        if (runs("Gamma Utils: at night the picture gets brighter with 1500%, G switches values, Minecraft's option is untouched.")) {
             server.runCommand("time set midnight");
             server.runCommand("weather clear");
             server.runCommand("effect clear @a minecraft:night_vision");
@@ -1651,7 +1693,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Shulkerbox Tooltips: the preview reads the item's own container data, never changes it, and says when there is none.
-        {
+        if (runs("Shulkerbox Tooltips: the preview reads the item's own container data, never changes it, and says when there is none.")) {
             server.runCommand("gamemode survival @a");
             server.runCommand("clear @a");
             server.runCommand("item replace entity @a hotbar.0 with minecraft:shulker_box[minecraft:container=[{slot:0,item:{id:\"minecraft:diamond\",count:5}},{slot:4,item:{id:\"minecraft:ender_pearl\",count:16}},{slot:26,item:{id:\"minecraft:diamond\",count:3}}]]");
@@ -1746,7 +1788,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Food Saturation: values come from the item's food and consumable components.
-        {
+        if (runs("Food Saturation: values come from the item's food and consumable components.")) {
             check(ctx.computeOnClient(mc -> {
                 var apple = dev.cobalmoon.core.modules.FoodSaturation.info(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GOLDEN_APPLE));
                 var gapple = dev.cobalmoon.core.modules.FoodSaturation.info(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENCHANTED_GOLDEN_APPLE));
@@ -1814,7 +1856,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Mouse Strokes: real relative mouse movement in game draws a trail; a screen clears it.
-        {
+        if (runs("Mouse Strokes: real relative mouse movement in game draws a trail; a screen clears it.")) {
             ctx.runOnClient(mc -> module("mouse_strokes").setEnabled(true));
             ctx.waitTicks(2);
             for (int i = 0; i < 8; i++) {
@@ -1835,7 +1877,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Custom Brightness: modes and visual night vision change the picture only; Gamma Utils and it are exclusive.
-        {
+        if (runs("Custom Brightness: modes and visual night vision change the picture only; Gamma Utils and it are exclusive.")) {
             server.runCommand("time set midnight");
             server.runCommand("effect clear @a minecraft:night_vision");
             float[] look2 = ctx.computeOnClient(mc -> new float[]{mc.player.getYRot(), mc.player.getXRot()});
@@ -1908,7 +1950,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Totem Features: a real totem activation is counted once; particles take the custom look.
-        {
+        if (runs("Totem Features: a real totem activation is counted once; particles take the custom look.")) {
             server.runCommand("gamemode survival @a");
             server.runCommand("effect clear @a");
             server.runCommand("item replace entity @a weapon.offhand with minecraft:totem_of_undying");
@@ -1960,7 +2002,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Custom Fog: the fog colour in open air and under water takes the tint; off is vanilla again.
-        {
+        if (runs("Custom Fog: the fog colour in open air and under water takes the tint; off is vanilla again.")) {
             java.util.function.Function<String, double[]> rgbMean = name -> {
                 java.nio.file.Path shot = ctx.takeScreenshot(name);
                 try {
@@ -2022,7 +2064,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Player Model: the real player drawn on the HUD (and in the panel preview), no extra entity.
-        {
+        if (runs("Player Model: the real player drawn on the HUD (and in the panel preview), no extra entity.")) {
             int entitiesBefore = ctx.computeOnClient(mc -> {
                 int n = 0;
                 for (var e : mc.level.entitiesForRendering()) if (e instanceof net.minecraft.world.entity.player.Player) n++;
@@ -2065,7 +2107,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Health Indicators: a visible, hurt mob gets an indicator; a wall hides it.
-        {
+        if (runs("Health Indicators: a visible, hurt mob gets an indicator; a wall hides it.")) {
             server.runCommand("execute as @p at @s run tp @s ~ ~ ~ 0 0");
             server.runCommand("execute as @p at @s run fill ~-3 ~ ~-1 ~3 ~3 ~6 minecraft:air");
             server.runCommand("execute as @p at @s run fill ~-3 ~-1 ~-1 ~3 ~-1 ~6 minecraft:grass_block");
@@ -2125,7 +2167,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Replay Mod: FFmpeg (downloaded once into the test folder), an instant replay clip and a full recording.
-        {
+        if (runs("Replay Mod: FFmpeg (downloaded once into the test folder), an instant replay clip and a full recording.")) {
             var rm = ctx.computeOnClient(mc -> (dev.cobalmoon.core.modules.ReplayModule) module("replay_mod"));
             var ff = rm.ffmpeg();
             ctx.waitFor(mc -> ff.state() != dev.cobalmoon.core.replay.Ffmpeg.State.DOWNLOADING, 600);
@@ -2192,7 +2234,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Chunk Borders: Minecraft's own borders, restyled; no second grid, and off again afterwards.
-        {
+        if (runs("Chunk Borders: Minecraft's own borders, restyled; no second grid, and off again afterwards.")) {
             ctx.runOnClient(mc -> {
                 var cb = (dev.cobalmoon.core.modules.ChunkBorders) module("chunk_borders");
                 cb.setEnabled(true);
@@ -2220,7 +2262,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Menu Blur: the inventory is blurred with the coloured layer; closing it leaves the world untouched.
-        {
+        if (runs("Menu Blur: the inventory is blurred with the coloured layer; closing it leaves the world untouched.")) {
             ctx.runOnClient(mc -> {
                 var mb = module("menu_blur");
                 mb.setEnabled(true);
@@ -2250,7 +2292,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Waila: the block under the crosshair is described; Server Address hides in single player.
-        {
+        if (runs("Waila: the block under the crosshair is described; Server Address hides in single player.")) {
             server.runCommand("setblock 100 -60 106 minecraft:iron_ore");
             ctx.runOnClient(mc -> {
                 module("waila").setEnabled(true);
@@ -2281,7 +2323,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Hurt Cam: classic tilt, softer; the damage itself is untouched.
-        {
+        if (runs("Hurt Cam: classic tilt, softer; the damage itself is untouched.")) {
             ctx.runOnClient(mc -> {
                 var hc = module("hurt_cam");
                 hc.setEnabled(true);
@@ -2305,7 +2347,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- 2D Items: dropped items become sprites facing the camera; the entities themselves are untouched.
-        {
+        if (runs("2D Items: dropped items become sprites facing the camera; the entities themselves are untouched.")) {
             server.runCommand("tp @p 40.5 -60 40.5 0 25");
             server.runCommand("summon item 41.2 -60 44.0 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767}");
             server.runCommand("summon item 40.5 -60 42.5 {Item:{id:\"minecraft:grass_block\",count:1},PickupDelay:32767}");
@@ -2325,7 +2367,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Mob Size: a pig is drawn twice as big; its hitbox stays the same.
-        {
+        if (runs("Mob Size: a pig is drawn twice as big; its hitbox stays the same.")) {
             server.runCommand("tp @p 140.5 -60 140.5 0 15");
             ctx.waitTicks(20);
             server.runCommand("execute at @p run summon pig ~ ~ ~4 {NoAI:1b,PersistenceRequired:1b}");
@@ -2350,7 +2392,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Audio Subtitles: Minecraft's own subtitle for a real sound, drawn bigger, top left, in cobalt.
-        {
+        if (runs("Audio Subtitles: Minecraft's own subtitle for a real sound, drawn bigger, top left, in cobalt.")) {
             ctx.runOnClient(mc -> {
                 mc.options.showSubtitles().set(true);
                 var as = module("audio_subtitles");
@@ -2373,7 +2415,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Shields: your first-person shield in the active colour (visual only).
-        {
+        if (runs("Shields: your first-person shield in the active colour (visual only).")) {
             server.runCommand("item replace entity @a weapon.offhand with minecraft:shield");
             ctx.waitTicks(20);
             ctx.takeScreenshot("cobalmoon-shield-before");
@@ -2389,7 +2431,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Inventory Tweaks: search dims what does not match; hotbar keys show; locked slot stops the drop key.
-        {
+        if (runs("Inventory Tweaks: search dims what does not match; hotbar keys show; locked slot stops the drop key.")) {
             server.runCommand("gamemode survival @a");
             ctx.waitTicks(5);
             ctx.runOnClient(mc -> {
@@ -2420,7 +2462,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- F3 Display: Minecraft's debug screen, smaller, cobalt values, no background.
-        {
+        if (runs("F3 Display: Minecraft's debug screen, smaller, cobalt values, no background.")) {
             ctx.runOnClient(mc -> {
                 var f3 = module("f3_display");
                 f3.setEnabled(true);
@@ -2441,7 +2483,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- FOV Changer: sprinting changes the view by the chosen strength; static FOV keeps it still.
-        {
+        if (runs("FOV Changer: sprinting changes the view by the chosen strength; static FOV keeps it still.")) {
             ctx.runOnClient(mc -> {
                 var fc = module("fov_changer");
                 fc.setEnabled(true);
@@ -2456,7 +2498,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Chat Plus + Nick Hider + Shiny Pots: your name highlighted (shown as the alias), the time, a shiny potion.
-        {
+        if (runs("Chat Plus + Nick Hider + Shiny Pots: your name highlighted (shown as the alias), the time, a shiny potion.")) {
             server.runCommand("item replace entity @a hotbar.2 with minecraft:potion[potion_contents={potion:\"minecraft:swiftness\"}]");
             ctx.runOnClient(mc -> {
                 var cp = module("chat_plus");
@@ -2485,7 +2527,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Tier Tagger: with "connect" off nothing is asked and name tags stay as they are.
-        {
+        if (runs("Tier Tagger: with \"connect\" off nothing is asked and name tags stay as they are.")) {
             ctx.runOnClient(mc -> {
                 var tt = module("tier_tagger");
                 tt.setEnabled(true);
@@ -2505,7 +2547,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- 3D Skins: Verity instead of the player in third person; first person and the player's box untouched.
-        {
+        if (runs("3D Skins: Verity instead of the player in third person; first person and the player's box untouched.")) {
             server.runCommand("tp @p 160.5 -60 160.5 0 0");
             ctx.runOnClient(mc -> module("skins_3d").setEnabled(true));
             ctx.waitFor(mc -> ((dev.cobalmoon.core.modules.Skins3D) module("skins_3d")).library().current() != null, 200);
@@ -2538,7 +2580,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Name Tags: your own name above you in third person (style, LARP text), never in first person; nothing else changes.
-        {
+        if (runs("Name Tags: your own name above you in third person (style, LARP text), never in first person; nothing else changes.")) {
             server.runCommand("tp @p 170.5 -60 170.5 0 0");
             String account = ctx.computeOnClient(mc -> mc.player.getGameProfile().name());
             String user = ctx.computeOnClient(mc -> mc.getUser().getName());
@@ -2615,7 +2657,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Brand badge: always on, centred at the top, fixed in the editor; boss bars and the player list go below it.
-        {
+        if (runs("Brand badge: always on, centred at the top, fixed in the editor; boss bars and the player list go below it.")) {
             server.runCommand("tp @p 180.5 -60 180.5 0 0");
             var brand = module("brand_hud");
             HudElement badge = brand.hudElements().get(0);
@@ -2704,7 +2746,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Landing FX: walking never triggers it; a real jump does (three presets); a fall only when asked.
-        {
+        if (runs("Landing FX: walking never triggers it; a real jump does (three presets); a fall only when asked.")) {
             server.runCommand("tp @p 190.5 -60 190.5 0 25");
             var lf = (dev.cobalmoon.core.modules.LandingFx) module("landing_fx");
             ctx.runOnClient(mc -> {
@@ -2780,7 +2822,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Trails: a trail behind the walking player for each preset; standing still adds nothing; off clears it.
-        {
+        if (runs("Trails: a trail behind the walking player for each preset; standing still adds nothing; off clears it.")) {
             var trails = (dev.cobalmoon.core.modules.Trails) module("trails");
             ctx.runOnClient(mc -> {
                 trails.setEnabled(true);
@@ -2822,7 +2864,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- HUD Appearance: the same HUDs in each base style, one with its own look; the controls change the real HUD.
-        {
+        if (runs("HUD Appearance: the same HUDs in each base style, one with its own look; the controls change the real HUD.")) {
             server.runCommand("tp @p 220.5 -60 220.5 0 10");
             String[] ids = {"fps", "cps", "coordinates", "ping", "keystrokes", "potions", "timers"};
             boolean[] wasOn = new boolean[ids.length];
@@ -2884,7 +2926,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- PvP tools: crosshair on a target, hit registration, combat inputs, PvP items on the hotbar, zoom, free look.
-        {
+        if (runs("PvP tools: crosshair on a target, hit registration, combat inputs, PvP items on the hotbar, zoom, free look.")) {
             server.runCommand("fill 228 -60 228 234 -58 236 minecraft:air");
             server.runCommand("tp @p 231.5 -60 230.5 0 20");
             server.runCommand("summon minecraft:pig 231.5 -60 232.8 {NoAI:1b,Health:200f,Attributes:[{id:\"minecraft:max_health\",base:200d}]}");
@@ -2988,7 +3030,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Quality of life: waypoints, streamer mode, module shortcuts with their notice, the global settings search.
-        {
+        if (runs("Quality of life: waypoints, streamer mode, module shortcuts with their notice, the global settings search.")) {
             server.runCommand("fill 228 -60 228 234 -58 250 minecraft:air");
             server.runCommand("tp @p 231.5 -60 230.5 0 0");
             ctx.waitTicks(10);
@@ -3104,7 +3146,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- Larp Mode without a practical limit: a huge FPS and CPS, typed exactly, with thousands separators.
-        {
+        if (runs("Larp Mode without a practical limit: a huge FPS and CPS, typed exactly, with thousands separators.")) {
             ctx.runOnClient(mc -> {
                 for (String id : new String[]{"fps", "cps"}) {
                     var m = module(id);
@@ -3139,11 +3181,13 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
 
         // --- Glow Outline (Custom Glint): the first-person arm and held item get an outline in pure magenta (a colour the
         // world never has), counted in the screenshot; off, there is none.
-        {
+        if (runs("Glow Outline (Custom Glint): the first-person arm and held item get an outline in pure magenta (a colour the")) {
             server.runCommand("tp @p 231.5 -60 230.5 0 10");
             server.runCommand("item replace entity @p weapon.mainhand with minecraft:air");
             var cg = (dev.cobalmoon.core.modules.CustomGlint) module("custom_glint");
+            boolean keysOn = ctx.computeOnClient(mc -> module("keystrokes").isEnabled());
             ctx.runOnClient(mc -> {
+                module("keystrokes").setEnabled(false); // it may sit over the hand, hiding part of the outline
                 mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
                 cg.setEnabled(true);
                 cg.glow.reset();
@@ -3167,6 +3211,7 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(12);
             long sword = magenta(ctx.takeScreenshot("cobalmoon-glow-item"));
             check(sword > 150, "the held item is outlined (" + sword + " magenta pixels)");
+            checkShadersCompiled();
             ctx.runOnClient(mc -> cg.glow.item.set(false));
             ctx.waitTicks(3);
             long none = magenta(ctx.takeScreenshot("cobalmoon-glow-item-off"));
@@ -3192,13 +3237,14 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
                 Platform.closeScreen();
                 cg.glow.reset();
                 cg.setEnabled(false);
+                module("keystrokes").setEnabled(keysOn);
             });
             server.runCommand("item replace entity @p weapon.mainhand with minecraft:air");
             ctx.waitTicks(3);
         }
 
         // --- Custom Skies: every new sky at night, looking up a little, then the gallery and the panel.
-        {
+        if (runs("Custom Skies: every new sky at night, looking up a little, then the gallery and the panel.")) {
             server.runCommand("time set 18000");
             server.runCommand("tp @p 231.5 -60 230.5 30 -25");
             var sky = dev.cobalmoon.core.atmosphere.Atmosphere.get();
@@ -3222,6 +3268,15 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
                 ctx.waitTicks(40); // the background painter makes this sky's images; they fade in
                 check(ctx.computeOnClient(mc -> dev.cobalmoon.core.atmosphere.Atmosphere.shown()) > 0.99f, preset.id + " shows");
                 ctx.takeScreenshot("cobalmoon-sky-" + preset.id);
+                if (preset.featuredMoon()) { // look round for the moon
+                    for (int yaw = 0; yaw < 360; yaw += 90) {
+                        int y = yaw;
+                        ctx.runOnClient(mc -> { mc.player.setYRot(y); mc.player.setXRot(-32f); });
+                        ctx.waitTicks(3);
+                        ctx.takeScreenshot("cobalmoon-sky-" + preset.id + "-yaw" + y);
+                    }
+                    ctx.runOnClient(mc -> { mc.player.setYRot(30f); mc.player.setXRot(-25f); });
+                }
             }
             // at night only: by day the sky is Minecraft's again
             ctx.runOnClient(mc -> {
@@ -3261,159 +3316,171 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
 
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
-        HudElement rgbFps = module("fps").hudElements().get(0);
-        int savedAccent = ctx.computeOnClient(mc -> {
-            rgbFps.layout().rgb = true;
-            rgbFps.layout().rgbText = true;
-            rgbFps.layout().setRgbSpeed(2f);
-            module("crosshair").setting("rgb").fromJson(true);
-            return rgbFps.layout().accentColor;
-        });
-        ctx.waitTicks(10);
-        ctx.takeScreenshot("cobalmoon-rgb");
-        check(ctx.computeOnClient(mc -> rgbFps.layout().accentColor == savedAccent), "RGB mode leaves the saved accent colour alone");
-        ctx.runOnClient(mc -> {
-            rgbFps.layout().rgb = false;
-            rgbFps.layout().rgbText = false;
-            module("crosshair").setting("rgb").fromJson(false);
-        });
+        if (runs("RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.")) {
+            HudElement rgbFps = module("fps").hudElements().get(0);
+            int savedAccent = ctx.computeOnClient(mc -> {
+                rgbFps.layout().rgb = true;
+                rgbFps.layout().rgbText = true;
+                rgbFps.layout().setRgbSpeed(2f);
+                module("crosshair").setting("rgb").fromJson(true);
+                return rgbFps.layout().accentColor;
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-rgb");
+            check(ctx.computeOnClient(mc -> rgbFps.layout().accentColor == savedAccent), "RGB mode leaves the saved accent colour alone");
+            ctx.runOnClient(mc -> {
+                rgbFps.layout().rgb = false;
+                rgbFps.layout().rgbText = false;
+                module("crosshair").setting("rgb").fromJson(false);
+            });
+        }
 
         // --- Inventory HUD and music HUD (fed a known track so the result is the same on every machine).
-        server.runCommand("give @p minecraft:golden_apple 12");
-        server.runCommand("give @p minecraft:ender_pearl 16");
-        server.runCommand("give @p minecraft:cobblestone 128");
-        server.runCommand("give @p minecraft:bow");
-        ctx.runOnClient(mc -> {
-            module("inventory_hud").setEnabled(true);
-            module("music_hud").setEnabled(true);
-        });
-        ctx.waitTicks(5);
-        ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(
-                "{\"ok\":true,\"title\":\"A very long song title that has to scroll sideways\",\"artist\":\"Cobalmoon\",\"album\":\"\","
-                        + "\"app\":\"Spotify.exe\",\"pos\":84000,\"dur\":215000,\"updated\":0,\"playing\":true,\"key\":\"t\",\"cover\":\"\"}")
-                .getAsJsonObject()));
-        ctx.waitTicks(2);
-        check(ctx.computeOnClient(mc -> module("music_hud").hudElements().get(0).isVisible()), "music HUD shows the playing track");
-        check(ctx.computeOnClient(mc -> module("inventory_hud").hudElements().get(0).isVisible()), "inventory HUD visible");
-        ctx.takeScreenshot("cobalmoon-inventory-music");
-        ctx.runOnClient(mc -> {
-            module("inventory_hud").setEnabled(false);
-            module("music_hud").setEnabled(false);
-        });
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().track() == null), "music reader stops with the module");
+        if (runs("Inventory HUD and music HUD (fed a known track so the result is the same on every machine).")) {
+            server.runCommand("give @p minecraft:golden_apple 12");
+            server.runCommand("give @p minecraft:ender_pearl 16");
+            server.runCommand("give @p minecraft:cobblestone 128");
+            server.runCommand("give @p minecraft:bow");
+            ctx.runOnClient(mc -> {
+                module("inventory_hud").setEnabled(true);
+                module("music_hud").setEnabled(true);
+            });
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().accept(com.google.gson.JsonParser.parseString(
+                    "{\"ok\":true,\"title\":\"A very long song title that has to scroll sideways\",\"artist\":\"Cobalmoon\",\"album\":\"\","
+                            + "\"app\":\"Spotify.exe\",\"pos\":84000,\"dur\":215000,\"updated\":0,\"playing\":true,\"key\":\"t\",\"cover\":\"\"}")
+                    .getAsJsonObject()));
+            ctx.waitTicks(2);
+            check(ctx.computeOnClient(mc -> module("music_hud").hudElements().get(0).isVisible()), "music HUD shows the playing track");
+            check(ctx.computeOnClient(mc -> module("inventory_hud").hudElements().get(0).isVisible()), "inventory HUD visible");
+            ctx.takeScreenshot("cobalmoon-inventory-music");
+            ctx.runOnClient(mc -> {
+                module("inventory_hud").setEnabled(false);
+                module("music_hud").setEnabled(false);
+            });
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.music.NowPlaying.get().track() == null), "music reader stops with the module");
+        }
 
         // --- Kill effects (for mobs too, in the test) and fight analysis: a fight against a mob, ended by the target dying.
-        var kills = new java.util.concurrent.CopyOnWriteArrayList<dev.cobalmoon.api.event.Events.Kill>();
-        ctx.runOnClient(mc -> {
-            Cobalmoon.api().events().subscribe(dev.cobalmoon.api.event.Events.Kill.class, kills::add);
-            for (String id : List.of("kill_lightning", "kill_burst", "kill_sound", "kill_notice")) {
-                module(id).setting("players_only").fromJson(false);
-                module(id).setEnabled(true);
-            }
-            fights.setting("mobs").fromJson(true);
-            fights.setting("timeout").fromJson(3.0);
-        });
-        server.runCommand("execute as @p at @s run summon minecraft:villager ^ ^ ^2 {NoAI:1b,Silent:1b}");
-        ctx.waitTicks(10);
-        for (int i = 0; i < 3; i++) {
+        if (runs("Kill effects (for mobs too, in the test) and fight analysis: a fight against a mob, ended by the target dying.")) {
+            var kills = new java.util.concurrent.CopyOnWriteArrayList<dev.cobalmoon.api.event.Events.Kill>();
             ctx.runOnClient(mc -> {
-                if (mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult ehr) mc.gameMode.attack(mc.player, ehr.getEntity());
+                Cobalmoon.api().events().subscribe(dev.cobalmoon.api.event.Events.Kill.class, kills::add);
+                for (String id : List.of("kill_lightning", "kill_burst", "kill_sound", "kill_notice")) {
+                    module(id).setting("players_only").fromJson(false);
+                    module(id).setEnabled(true);
+                }
+                fights.setting("mobs").fromJson(true);
+                fights.setting("timeout").fromJson(3.0);
             });
-            ctx.waitTicks(12);
-        }
-        server.runCommand("kill @e[type=minecraft:villager]");
-        ctx.waitTicks(2);
-        check(!kills.isEmpty(), "killing the hit villager posted a Kill event");
-        // The bolt lives only a few ticks (vanilla picks how many at random), so check that it was spawned.
-        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.KillEffectModules.lastBoltId() != 0), "visual lightning bolt spawned");
-        check(ctx.computeOnClient(mc -> module("kill_notice").hudElements().get(0).isVisible()), "kill notice shown");
-        ctx.takeScreenshot("cobalmoon-kill-effects");
-        ctx.runOnClient(mc -> {
-            for (String id : List.of("kill_lightning", "kill_burst", "kill_sound", "kill_notice")) module(id).setEnabled(false);
-        });
-        ctx.waitTicks(77); // death animation or timeout ends the fight
-        var latest = ctx.computeOnClient(mc -> fights.history().latest());
-        check(latest != null && latest.hits() >= 1 && latest.track().size() > 2,
-                "fight recorded with hits and a replay track: " + latest);
-        ctx.takeScreenshot("cobalmoon-fight-summary");
+            server.runCommand("execute as @p at @s run summon minecraft:villager ^ ^ ^2 {NoAI:1b,Silent:1b}");
+            ctx.waitTicks(10);
+            for (int i = 0; i < 3; i++) {
+                ctx.runOnClient(mc -> {
+                    if (mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult ehr) mc.gameMode.attack(mc.player, ehr.getEntity());
+                });
+                ctx.waitTicks(12);
+            }
+            server.runCommand("kill @e[type=minecraft:villager]");
+            ctx.waitTicks(2);
+            check(!kills.isEmpty(), "killing the hit villager posted a Kill event");
+            // The bolt lives only a few ticks (vanilla picks how many at random), so check that it was spawned.
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.KillEffectModules.lastBoltId() != 0), "visual lightning bolt spawned");
+            check(ctx.computeOnClient(mc -> module("kill_notice").hudElements().get(0).isVisible()), "kill notice shown");
+            ctx.takeScreenshot("cobalmoon-kill-effects");
+            ctx.runOnClient(mc -> {
+                for (String id : List.of("kill_lightning", "kill_burst", "kill_sound", "kill_notice")) module(id).setEnabled(false);
+            });
+            ctx.waitTicks(77); // death animation or timeout ends the fight
+            var latest = ctx.computeOnClient(mc -> fights.history().latest());
+            check(latest != null && latest.hits() >= 1 && latest.track().size() > 2,
+                    "fight recorded with hits and a replay track: " + latest);
+            ctx.takeScreenshot("cobalmoon-fight-summary");
 
-        // Replay viewer inside the editor.
-        ctx.getInput().pressKey(RIGHT_SHIFT);
-        ctx.waitFor(mc -> Platform.currentEditor() != null);
-        ctx.runOnClient(mc -> {
-            HudEditor ed = Platform.currentEditor();
-            ed.openReplay(fights.history().replays());
-            ed.replay().seek(latest.durationMs() / 2000f);
-        });
-        ctx.waitTicks(3);
-        ctx.takeScreenshot("cobalmoon-replay");
-        ctx.runOnClient(mc -> Platform.currentEditor().keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, false));
-        check(ctx.computeOnClient(mc -> Platform.currentEditor() != null && Platform.currentEditor().replay() == null),
-                "Esc closes the replay but not the editor");
+            // Replay viewer inside the editor.
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                HudEditor ed = Platform.currentEditor();
+                ed.openReplay(fights.history().replays());
+                ed.replay().seek(latest.durationMs() / 2000f);
+            });
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-replay");
+            ctx.runOnClient(mc -> Platform.currentEditor().keyPressed(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE, false));
+            check(ctx.computeOnClient(mc -> Platform.currentEditor() != null && Platform.currentEditor().replay() == null),
+                    "Esc closes the replay but not the editor");
+        }
 
         // --- Shareable code: copy, change something, paste back.
-        HudElement fps = module("fps").hudElements().get(0);
-        ctx.runOnClient(mc -> {
-            HudEditor ed = Platform.currentEditor();
-            float scale = fps.layout().scale;
-            ed.copyCode(dev.cobalmoon.core.share.ConfigShare.Scope.ALL);
-            String code = mc.keyboardHandler.getClipboard();
-            check(code.startsWith("CBM1:"), "clipboard has a Cobalmoon code");
-            fps.layout().setScale(0.5f);
-            module("crosshair").setEnabled(false);
-            ed.pasteCode();
-            check(fps.layout().scale == scale, "pasted code restored the FPS scale: " + fps.layout().scale + " vs " + scale);
-            check(module("crosshair").isEnabled(), "pasted code restored module state");
-            check(ed.shareStatus().length() > 0, "status shown");
-            ed.importCode("not a code");
-            check(ed.shareStatus().length() > 0, "bad code reported, not crashed");
-        });
-        ctx.runOnClient(mc -> Platform.closeScreen());
+        HudElement fps = module("fps").hudElements().get(0); // also used by the server profile check
+        if (runs("Shareable code: copy, change something, paste back.")) {
+            ctx.runOnClient(mc -> {
+                HudEditor ed = Platform.currentEditor();
+                float scale = fps.layout().scale;
+                ed.copyCode(dev.cobalmoon.core.share.ConfigShare.Scope.ALL);
+                String code = mc.keyboardHandler.getClipboard();
+                check(code.startsWith("CBM1:"), "clipboard has a Cobalmoon code");
+                fps.layout().setScale(0.5f);
+                module("crosshair").setEnabled(false);
+                ed.pasteCode();
+                check(fps.layout().scale == scale, "pasted code restored the FPS scale: " + fps.layout().scale + " vs " + scale);
+                check(module("crosshair").isEnabled(), "pasted code restored module state");
+                check(ed.shareStatus().length() > 0, "status shown");
+                ed.importCode("not a code");
+                check(ed.shareStatus().length() > 0, "bad code reported, not crashed");
+            });
+            ctx.runOnClient(mc -> Platform.closeScreen());
+        }
 
         // --- Server profile: saved for example.net, applied on a subdomain, restored on leave.
-        var profiles = (dev.cobalmoon.core.modules.ServerProfilesModule) module("server_profiles");
-        ctx.runOnClient(mc -> {
-            float normal = fps.layout().scale;
-            fps.layout().setScale(2.5f);
-            profiles.saveFor("example.net", dev.cobalmoon.core.share.ConfigShare.collect(
-                    Cobalmoon.api().modules().all(), dev.cobalmoon.core.share.ConfigShare.Scope.ALL, dev.cobalmoon.core.share.ConfigShare.NOT_SHARED));
-            fps.layout().setScale(normal);
-            profiles.simulateJoin("mc.example.net:25565");
-            check("example.net".equals(profiles.activeHost()), "profile of the parent domain loaded");
-            check(fps.layout().scale == 2.5f, "profile applied: " + fps.layout().scale);
-            profiles.simulateLeave();
-            check(fps.layout().scale == normal, "your normal settings restored on leave: " + fps.layout().scale);
-        });
+        if (runs("Server profile: saved for example.net, applied on a subdomain, restored on leave.")) {
+            var profiles = (dev.cobalmoon.core.modules.ServerProfilesModule) module("server_profiles");
+            ctx.runOnClient(mc -> {
+                float normal = fps.layout().scale;
+                fps.layout().setScale(2.5f);
+                profiles.saveFor("example.net", dev.cobalmoon.core.share.ConfigShare.collect(
+                        Cobalmoon.api().modules().all(), dev.cobalmoon.core.share.ConfigShare.Scope.ALL, dev.cobalmoon.core.share.ConfigShare.NOT_SHARED));
+                fps.layout().setScale(normal);
+                profiles.simulateJoin("mc.example.net:25565");
+                check("example.net".equals(profiles.activeHost()), "profile of the parent domain loaded");
+                check(fps.layout().scale == 2.5f, "profile applied: " + fps.layout().scale);
+                profiles.simulateLeave();
+                check(fps.layout().scale == normal, "your normal settings restored on leave: " + fps.layout().scale);
+            });
+        }
 
         // --- Training: CPS (clicks counted) and strafe aim (practice target spawned, aim measured).
-        var training = (dev.cobalmoon.core.modules.TrainingModule) module("training");
-        ctx.runOnClient(mc -> {
-            training.setEnabled(true);
-            training.configure(dev.cobalmoon.core.modules.TrainingModule.Exercise.CPS, 5);
-            training.start();
-        });
-        ctx.waitTicks(65); // 3 s countdown
-        for (int i = 0; i < 12; i++) {
-            ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
-            ctx.waitTicks(2);
-        }
-        ctx.waitTicks(90);
-        List<String> cpsResult = ctx.computeOnClient(mc -> training.lastResult());
-        check(cpsResult.size() >= 3 && cpsResult.stream().anyMatch(l -> l.matches(".*\\D(2|3)\\.\\d.*")),
-                "CPS result around 12 clicks / 5 s: " + cpsResult);
-        ctx.takeScreenshot("cobalmoon-training-cps");
+        if (runs("Training: CPS (clicks counted) and strafe aim (practice target spawned, aim measured).")) {
+            var training = (dev.cobalmoon.core.modules.TrainingModule) module("training");
+            ctx.runOnClient(mc -> {
+                training.setEnabled(true);
+                training.configure(dev.cobalmoon.core.modules.TrainingModule.Exercise.CPS, 5);
+                training.start();
+            });
+            ctx.waitTicks(65); // 3 s countdown
+            for (int i = 0; i < 12; i++) {
+                ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+                ctx.waitTicks(2);
+            }
+            ctx.waitTicks(90);
+            List<String> cpsResult = ctx.computeOnClient(mc -> training.lastResult());
+            check(cpsResult.size() >= 3 && cpsResult.stream().anyMatch(l -> l.matches(".*\\D(2|3)\\.\\d.*")),
+                    "CPS result around 12 clicks / 5 s: " + cpsResult);
+            ctx.takeScreenshot("cobalmoon-training-cps");
 
-        ctx.runOnClient(mc -> {
-            training.configure(dev.cobalmoon.core.modules.TrainingModule.Exercise.AIM, 5);
-            training.start();
-        });
-        ctx.waitTicks(65 + 110);
-        List<String> aimResult = ctx.computeOnClient(mc -> training.lastResult());
-        check(aimResult.size() >= 3 && aimResult.get(1).matches(".*\\D(\\d\\d|100)%.*"),
-                "aim result measured the practice target in front of the player: " + aimResult);
-        ctx.takeScreenshot("cobalmoon-training-aim");
-        ctx.waitTicks(10);
-        phase6Checks(ctx);
+            ctx.runOnClient(mc -> {
+                training.configure(dev.cobalmoon.core.modules.TrainingModule.Exercise.AIM, 5);
+                training.start();
+            });
+            ctx.waitTicks(65 + 110);
+            List<String> aimResult = ctx.computeOnClient(mc -> training.lastResult());
+            check(aimResult.size() >= 3 && aimResult.get(1).matches(".*\\D(\\d\\d|100)%.*"),
+                    "aim result measured the practice target in front of the player: " + aimResult);
+            ctx.takeScreenshot("cobalmoon-training-aim");
+            ctx.waitTicks(10);
+        }
+        if (runs("scripts and theme")) phase6Checks(ctx);
         check(ctx.computeOnClient(mc -> mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
                 mc.player.getBoundingBox().inflate(10), e -> e.getType().getDescriptionId().equals("entity.minecraft.villager")).isEmpty()),
                 "practice target removed afterwards");
@@ -3547,6 +3614,35 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
                     && e.distanceTo(mc.player) < 10) return e.getBbWidth();
         }
         return 0;
+    }
+
+    /**
+     * {@code -PtestOnly=skies,glow}: only the module blocks whose title contains one of the words run (case does not
+     * matter), and the general checks before them are skipped. A quick run while working on one feature; the whole
+     * test still runs without it.
+     */
+    private static final List<String> ONLY = java.util.Arrays.stream(System.getProperty("cobalmoon.test.only", "").split(","))
+            .map(s -> s.trim().toLowerCase(java.util.Locale.ROOT)).filter(s -> !s.isEmpty()).toList();
+
+    private static boolean filtered() { return !ONLY.isEmpty(); }
+
+    private static boolean runs(String title) {
+        if (ONLY.isEmpty()) return true;
+        String t = title.toLowerCase(java.util.Locale.ROOT);
+        for (String w : ONLY) if (t.contains(w)) return true;
+        return false;
+    }
+
+    /** Fails if one of Cobalmoon's shaders did not compile (the game only logs it and draws nothing). */
+    private static void checkShadersCompiled() {
+        try {
+            var log = FabricLoader.getInstance().getGameDir().resolve("logs/latest.log");
+            for (String l : java.nio.file.Files.readAllLines(log)) {
+                check(!(l.contains("Couldn't compile") && l.contains("cobalmoon:")), "a Cobalmoon shader failed to compile: " + l);
+            }
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private static void check(boolean ok, String what) {

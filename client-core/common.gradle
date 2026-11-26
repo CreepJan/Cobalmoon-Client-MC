@@ -80,6 +80,11 @@ if (project.hasProperty('allModules')) {
     loom.runs.named('clientGameTest') { property('cobalmoon.test.enableAllModules', 'true') }
 }
 
+// `-PtestOnly=skies,glow`: a quick game test with only the module blocks whose title contains one of the words.
+if (project.hasProperty('testOnly')) {
+    loom.runs.named('clientGameTest') { property('cobalmoon.test.only', project.property('testOnly').toString()) }
+}
+
 if (project.hasProperty('compat')) {
     def paths = compatMods.collect { new File(compatDir, it.file as String).absolutePath }
     loom.runs.named('clientGameTest') {

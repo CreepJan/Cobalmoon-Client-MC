@@ -62,7 +62,7 @@ class GlowOutlineTest {
         g.glow.thickness.set(5.0);
         g.glow.reset();
         assertFalse(g.glow.arm.get());
-        assertEquals(2.0, g.glow.thickness.get(), 1e-9);
+        assertEquals(3.0, g.glow.thickness.get(), 1e-9);
         assertEquals(3.0, g.main.speed.get(), 1e-9, "the glint keeps its settings");
         assertTrue(g.glow.settings().stream().allMatch(s -> g.settings().contains(s)), "saved with the profile");
     }

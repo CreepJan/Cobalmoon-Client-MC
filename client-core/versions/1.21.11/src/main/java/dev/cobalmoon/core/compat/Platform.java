@@ -342,4 +342,37 @@ public final class Platform {
         }
         return glowPipeline;
     }
+
+    private static com.mojang.blaze3d.pipeline.RenderPipeline skyPipeline, skyPipelineBlend;
+
+    /**
+     * Custom Skies (1.21.11): the procedural sky layers, set up like vanilla's sun (light added onto the sky, no depth
+     * writes) but with Cobalmoon's own shader and no texture. Both sides drawn.
+     */
+    public static com.mojang.blaze3d.pipeline.RenderPipeline skyPipeline() {
+        if (skyPipeline == null) skyPipeline = buildSkyPipeline(false);
+        return skyPipeline;
+    }
+
+    /** The same, blended over the sky instead of added (it can darken: the disc of an eclipse). */
+    public static com.mojang.blaze3d.pipeline.RenderPipeline skyPipelineBlend() {
+        if (skyPipelineBlend == null) skyPipelineBlend = buildSkyPipeline(true);
+        return skyPipelineBlend;
+    }
+
+    private static com.mojang.blaze3d.pipeline.RenderPipeline buildSkyPipeline(boolean blend) {
+        {
+            return com.mojang.blaze3d.pipeline.RenderPipeline.builder()
+                    .withLocation(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "pipeline/sky_procedural" + (blend ? "_blend" : "")))
+                    .withUniform("DynamicTransforms", com.mojang.blaze3d.shaders.UniformType.UNIFORM_BUFFER)
+                    .withUniform("Projection", com.mojang.blaze3d.shaders.UniformType.UNIFORM_BUFFER)
+                    .withVertexShader(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "core/sky_procedural"))
+                    .withFragmentShader(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "core/sky_procedural"))
+                    .withBlend(blend ? com.mojang.blaze3d.pipeline.BlendFunction.TRANSLUCENT : com.mojang.blaze3d.pipeline.BlendFunction.OVERLAY)
+                    .withDepthWrite(false)
+                    .withCull(false)
+                    .withVertexFormat(com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_TEX, com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS)
+                    .build();
+        }
+    }
 }

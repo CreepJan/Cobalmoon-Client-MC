@@ -47,8 +47,8 @@ public final class GlowOutline {
         arm = add(r, new BooleanSetting("glow_arm", "cobalmoon.glow.arm", false));
         item = add(r, new BooleanSetting("glow_item", "cobalmoon.glow.item", false));
         color = add(r, new ColorSetting("glow_color", "cobalmoon.glow.color", 0xFF52E0D0));
-        thickness = add(r, new NumberSetting("glow_thickness", "cobalmoon.glow.thickness", 2, 1, MAX_THICKNESS, 1));
-        intensity = add(r, new NumberSetting("glow_intensity", "cobalmoon.glow.intensity", 1, 0.2, 2, 0.05));
+        thickness = add(r, new NumberSetting("glow_thickness", "cobalmoon.glow.thickness", 3, 1, MAX_THICKNESS, 1));
+        intensity = add(r, new NumberSetting("glow_intensity", "cobalmoon.glow.intensity", 1.2, 0.2, 2, 0.05));
         softness = add(r, new NumberSetting("glow_softness", "cobalmoon.glow.softness", 0.5, 0, 1, 0.05));
         opacity = add(r, new NumberSetting("glow_opacity", "cobalmoon.glow.opacity", 0.9, 0.1, 1, 0.05));
         pulse = add(r, new BooleanSetting("glow_pulse", "cobalmoon.glow.pulse", false));

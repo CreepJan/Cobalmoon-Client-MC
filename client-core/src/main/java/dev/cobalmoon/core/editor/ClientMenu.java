@@ -1085,126 +1085,25 @@ public final class ClientMenu {
         SkyConfig cfg = new SkyConfig();
         p.applyTo(cfg);
         if (look != null) cfg.copySky(look);
-        int topC = 0xFF000000 | cfg.skyColor, bottomC = 0xFF000000 | cfg.horizonColor;
-        RoundRect.gradient(c, x, y, w, h, r, topC, bottomC);
-        if (measuring) return;
-        SkyTextures.ensure();
-        int x1 = x, y1 = y, x2 = x + w, y2 = y + h;
-        if (clip != null) {
-            x1 = Math.max(x1, clip[0]); y1 = Math.max(y1, clip[1]);
-            x2 = Math.min(x2, clip[2]); y2 = Math.min(y2, clip[3]);
-        }
-        if (x2 <= x1 || y2 <= y1) return;
-        c.clip(x1, y1, x2, y2);
-        try {
-            int texH = Math.max(1, Math.round(256f * h / w));
-            if (cfg.nebula) c.imageRegion(SkyTextures.NEBULA, x, y, w, h, 0, 0, 256, texH, 256, 256,
-                    p == SkyPreset.NEBULA ? 0xF0FFFFFF : 0x99A0B8FF);
-            if (cfg.stars && p != SkyPreset.VANILLA) c.imageRegion(SkyTextures.STARS, x, y, w, h, 0, 0, 256, texH, 256, 256, 0xE6FFFFFF);
-            if (cfg.aurora) {
-                c.image(SkyTextures.AURORA, x - w / 6, y + h / 10, w, Math.round(h * 0.62f), 256, 64, 0xD94DFFB8);
-                c.image(SkyTextures.AURORA, x + w / 5, y + h / 6, w, Math.round(h * 0.55f), 256, 64, 0xB39B73FF);
+        // the same picture the game draws, computed in the background at this size (the gradient meanwhile)
+        String slot = (look == null ? "preset:" + p.id : "look:" + (look.custom.isEmpty() ? p.id : look.custom)) + ":" + w;
+        String tex = measuring ? null : dev.cobalmoon.core.atmosphere.SkyThumbnails.get(slot, cfg, w, h, r);
+        if (tex == null) {
+            RoundRect.gradient(c, x, y, w, h, r, 0xFF000000 | cfg.skyColor, 0xFF000000 | cfg.horizonColor);
+        } else if (!measuring) {
+            int[] sz = dev.cobalmoon.core.atmosphere.SkyThumbnails.size(tex);
+            int x1 = x, y1 = y, x2 = x + w, y2 = y + h;
+            if (clip != null) {
+                x1 = Math.max(x1, clip[0]); y1 = Math.max(y1, clip[1]);
+                x2 = Math.min(x2, clip[2]); y2 = Math.min(y2, clip[3]);
             }
-
-            if (cfg.corona) {
-                int gs = Math.round(h * 1.1f), cs = Math.round(h * 0.62f), mx = x + w / 2, my = y + Math.round(h * 0.45f);
-                c.image(SkyTextures.GLOW, mx - gs / 2, my - gs / 2, gs, gs, 128, 128, 0x99FFB870);
-                c.image(SkyTextures.CORONA, mx - cs / 2, my - cs / 2, cs, cs, 256, 256, 0xFFFFF0DC);
-            }
-            if (p == SkyPreset.ASTRAL_SUNSET) {
-                int gs = Math.round(h * 1.3f);
-                c.image(SkyTextures.GLOW, x + w / 2 - gs / 2, y + h - gs / 3, gs, gs, 128, 128, 0xCCFFC066);
-            }
-            skyPreviewMore(c, x, y, w, h, p, cfg);
-            if (p == SkyPreset.VANILLA || p == SkyPreset.VANILLA_ENHANCED) {
-                int gs = Math.round(h * 0.7f), ss = Math.max(4, h / 7), sx = x + Math.round(w * 0.75f), sy = y + Math.round(h * 0.3f);
-                c.image(SkyTextures.GLOW, sx - gs / 2, sy - gs / 2, gs, gs, 128, 128, 0x99FFF6C8);
-                c.fill(sx - ss / 2, sy - ss / 2, sx + ss / 2, sy + ss / 2, 0xFFFFF4C0);
-            }
-        } finally {
-            c.endClip();
-        }
-        RoundRect.ring(c, x, y, w, h, r, 0x33FFFFFF);
-    }
-
-    private static int argbOf(float a, int rgb) {
-        return (Math.max(0, Math.min(255, Math.round(a * 255))) << 24) | (rgb & 0xFFFFFF);
-    }
-
-    /**
-     * The newer layers in a preview, moving like in game (slowly): the energy webs cross-fading and drifting, sparks,
-     * a meteor now and then, the moon by its style with its halo, the vanilla haze. Images still being made in the
-     * background simply appear when ready.
-     */
-    private void skyPreviewMore(GuiCanvas c, int x, int y, int w, int h, SkyPreset p, SkyConfig cfg) {
-        float t = (System.nanoTime() / 1e9f) * Math.max(0.1f, cfg.animationSpeed);
-        int prim = cfg.primary, sec = cfg.gradient ? cfg.secondary : cfg.primary;
-        if (cfg.haze && p.uses(SkyPreset.Element.HAZE) && SkyTextures.want(SkyTextures.HAZE)) {
-            c.imageRegion(SkyTextures.HAZE, x, y + h / 3, w, h - h / 3, 0, 0, 16, 64, 16, 64, argbOf(0.8f * cfg.opacity, prim));
-        }
-        if (cfg.filaments && p.uses(SkyPreset.Element.FILAMENTS)) {
-            boolean web = p == SkyPreset.ELECTRIC_WEB;
-            String[] cores = web ? new String[]{SkyTextures.WEB_A, SkyTextures.WEB_B} : new String[]{SkyTextures.PLASMA_A, SkyTextures.PLASMA_B};
-            String[] glows = web ? new String[]{SkyTextures.WEB_A_GLOW, SkyTextures.WEB_B_GLOW} : new String[]{SkyTextures.PLASMA_A_GLOW, SkyTextures.PLASMA_B_GLOW};
-            float mixAB = 0.2f + 0.6f * (0.5f + 0.5f * (float) Math.sin(t * 0.12));
-            int rw = Math.round(512 / (Math.max(0.4f, cfg.filamentDensity) * 1.4f)), rh = Math.round(rw * h / (float) w);
-            rh = Math.min(rh, 180);
-            for (int i = 0; i < 2; i++) {
-                if (!SkyTextures.want(cores[i]) | !SkyTextures.want(glows[i])) continue;
-                float weight = (i == 0 ? mixAB : 1 - mixAB) * cfg.opacity * Math.min(1f, cfg.intensity);
-                int u = Math.round((0.5f + 0.5f * (float) Math.sin(t * 0.03 * (i == 0 ? 1 : -1) + i)) * (512 - rw));
-                c.imageRegion(glows[i], x, y, w, h, u, 10, rw, rh, 512, 256, argbOf(Math.min(1f, 0.85f * weight * cfg.filamentBrightness), sec));
-                c.imageRegion(cores[i], x, y, w, h, u, 10, rw, rh, 512, 256,
-                        argbOf(Math.min(1f, weight * cfg.filamentBrightness), cfg.glow > 1.2f ? 0xFFFFFF : prim));
+            if (x2 > x1 && y2 > y1) {
+                c.clip(x1, y1, x2, y2);
+                c.image(tex, x, y, w, h, sz[0], sz[1], 0xFFFFFFFF);
+                c.endClip();
             }
         }
-        if (cfg.particles && p.uses(SkyPreset.Element.PARTICLES) && SkyTextures.want(SkyTextures.SPARK)) {
-            int n = Math.min(14, Math.round(8 * cfg.particleDensity));
-            for (int i = 0; i < n; i++) {
-                float life = 6f + (i % 4), age = (t + i * 1.9f) / life, ph = age - (float) Math.floor(age);
-                java.util.Random r = new java.util.Random((long) Math.floor(age) * 7919L + i * 104729L);
-                int s = Math.max(4, Math.round(h * (0.08f + r.nextFloat() * 0.08f)));
-                int sx = x + Math.round(r.nextFloat() * w), sy = y + Math.round(r.nextFloat() * h * 0.8f);
-                float a = (float) Math.sin(ph * Math.PI);
-                c.image(SkyTextures.SPARK, sx - s / 2, sy - s / 2, s, s, 64, 64, argbOf(a * a * cfg.opacity, r.nextBoolean() ? prim : sec));
-            }
-        }
-        if (cfg.meteors && p.uses(SkyPreset.Element.METEORS) && SkyTextures.want(SkyTextures.STREAK)) {
-            float slot = 4f / Math.max(0.2f, cfg.particleDensity), ph = (t % slot) / 1.2f;
-            if (ph <= 1f) {
-                java.util.Random r = new java.util.Random((long) Math.floor(t / slot) * 31L + 7);
-                int mw = Math.round(w * 0.35f), mh = Math.max(3, h / 12);
-                int mx = x + Math.round(w * (0.1f + r.nextFloat() * 0.5f) + ph * w * 0.25f), my = y + Math.round(h * (0.15f + r.nextFloat() * 0.3f) + ph * h * 0.15f);
-                c.image(SkyTextures.STREAK, mx, my, mw, mh, 128, 32, argbOf((float) Math.sin(ph * Math.PI), 0xFFFFFF));
-            }
-        }
-        if (p.featuredMoon() && (cfg.moon || cfg.halo)) {
-            int ms = Math.round(h * 0.34f * cfg.moonSize), mx = x + Math.round(w * (0.5f + cfg.moonAzimuth / 400f)),
-                    my = y + Math.round(h * (0.75f - cfg.moonElevation / 120f));
-            if (cfg.halo) {
-                int gs = Math.round(ms * 2.8f * cfg.haloSize);
-                c.image(SkyTextures.GLOW, mx - gs / 2, my - gs / 2, gs, gs, 128, 128, argbOf(0.7f * cfg.opacity, prim));
-            }
-            if (cfg.moon) {
-                switch (cfg.moonStyle) {
-                    case ECLIPSED -> {
-                        if (SkyTextures.want(SkyTextures.RING)) {
-                            int rs = Math.round(ms * 1.45f);
-                            c.image(SkyTextures.RING, mx - rs / 2, my - rs / 2, rs, rs, 256, 256, argbOf(1f, cfg.moonColor));
-                            if (p == SkyPreset.COBALMOON) {
-                                int ow = Math.round(ms * 2.9f), oh = Math.round(ms * 0.62f);
-                                c.image(SkyTextures.RING, mx - ow / 2, my - oh / 2, ow, oh, 256, 256, argbOf(0.6f, sec));
-                            }
-                        }
-                        c.image(SkyTextures.MOON, mx - ms / 2, my - ms / 2, ms, ms, 128, 128, 0xFF0C1226);
-                    }
-                    case CRESCENT -> {
-                        if (SkyTextures.want(SkyTextures.CRESCENT)) c.image(SkyTextures.CRESCENT, mx - ms / 2, my - ms / 2, ms, ms, 128, 128, argbOf(1f, cfg.moonColor));
-                    }
-                    default -> c.image(SkyTextures.MOON, mx - ms / 2, my - ms / 2, ms, ms, 128, 128, argbOf(1f, cfg.moonColor));
-                }
-            }
-        }
+        if (!measuring) RoundRect.ring(c, x, y, w, h, r, 0x33FFFFFF);
     }
 
     /** The contextual panel of the selected sky: layers, colours, motion and the preset actions. */

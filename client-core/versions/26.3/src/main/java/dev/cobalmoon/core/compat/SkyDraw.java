@@ -36,20 +36,19 @@ public final class SkyDraw implements SkyPainter.Canvas {
     }
 
     @Override
-    public void draw(SkyMesh mesh, String texture, Matrix4f model, float r, float g, float b, float a) {
-        if (a <= 0.004f) return;
+    public void drawSky(SkyMesh mesh, Matrix4f model, float[] colour, float[] params) {
+        if (colour[3] <= 0.004f) return;
         GpuBuffer vertices = BUFFERS.get(mesh);
         if (vertices == null) return; // uploaded by prepare(), never inside the pass
-        var tex = Minecraft.getInstance().getTextureManager().getTexture(SkyTextures.id(texture));
         Matrix4f mv = new Matrix4f(RenderSystem.getModelViewStack()).mul(model);
-        var transform = RenderSystem.getDynamicUniforms().writeTransform(mv, new Vector4f(r, g, b, a));
+        var transform = RenderSystem.getDynamicUniforms().writeTransform(mv, new Vector4f(colour[0], colour[1], colour[2], colour[3]),
+                new org.joml.Vector3f(), new Matrix4f().set(params));
         var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
         int count = mesh.quads() * 6;
         pass.pushDebugGroup(() -> "Cobalmoon sky " + mesh.name);
-        pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.CELESTIAL));
+        pass.setPipeline(RenderSystem.getCompiledPipeline(params[12] > 0.5f ? Platform.skyPipelineBlend() : Platform.skyPipeline()));
         RenderSystem.bindDefaultUniforms(pass);
         pass.setUniform("DynamicTransforms", transform);
-        pass.setUniform("Sampler0", tex.getTextureView(), RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR));
         pass.setVertexBuffer(0, vertices.slice());
         pass.setIndexBuffer(indices.getBuffer(count), indices.type());
         pass.drawIndexed(count, 1, 0, 0, 0);

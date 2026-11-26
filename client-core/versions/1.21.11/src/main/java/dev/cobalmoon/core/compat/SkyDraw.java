@@ -37,26 +37,21 @@ public final class SkyDraw implements SkyPainter.Canvas {
 
     private SkyDraw() {}
 
-    /** 1.21.11 opens a short pass per draw, so textures may be uploaded between draws. */
     @Override
-    public boolean canUpload() { return true; }
-
-    @Override
-    public void draw(SkyMesh mesh, String texture, Matrix4f model, float r, float g, float b, float a) {
-        if (a <= 0.004f) return;
+    public void drawSky(SkyMesh mesh, Matrix4f model, float[] colour, float[] params) {
+        if (colour[3] <= 0.004f) return;
         GpuBuffer vertices = BUFFERS.computeIfAbsent(mesh, SkyDraw::upload);
-        var tex = Minecraft.getInstance().getTextureManager().getTexture(SkyTextures.id(texture));
         Matrix4f mv = new Matrix4f(RenderSystem.getModelViewStack()).mul(model);
-        var transform = RenderSystem.getDynamicUniforms().writeTransform(mv, new Vector4f(r, g, b, a), new Vector3f(), new Matrix4f());
+        var transform = RenderSystem.getDynamicUniforms().writeTransform(mv, new Vector4f(colour[0], colour[1], colour[2], colour[3]),
+                new Vector3f(), new Matrix4f().set(params));
         var indices = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
         int count = mesh.quads() * 6;
         RenderTarget target = Minecraft.getInstance().getMainRenderTarget();
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Cobalmoon sky " + mesh.name,
                 target.getColorTextureView(), OptionalInt.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-            pass.setPipeline(RenderPipelines.CELESTIAL);
+            pass.setPipeline(params[12] > 0.5f ? Platform.skyPipelineBlend() : Platform.skyPipeline());
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", transform);
-            pass.bindTexture("Sampler0", tex.getTextureView(), RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR));
             pass.setVertexBuffer(0, vertices);
             pass.setIndexBuffer(indices.getBuffer(count), indices.type());
             pass.drawIndexed(0, 0, count, 1);

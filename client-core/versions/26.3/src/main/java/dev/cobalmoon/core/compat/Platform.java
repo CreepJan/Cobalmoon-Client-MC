@@ -386,4 +386,38 @@ public final class Platform {
         }
         return glowPipeline;
     }
+
+    private static com.mojang.renderpearl.api.pipeline.RenderPipeline skyPipeline, skyPipelineBlend;
+
+    /**
+     * Custom Skies (26.x): the procedural sky layers, set up like vanilla's sun (globals, projection and transforms,
+     * light added onto the sky) but with Cobalmoon's own shader and no texture. Both sides drawn.
+     */
+    public static com.mojang.renderpearl.api.pipeline.RenderPipeline skyPipeline() {
+        if (skyPipeline == null) skyPipeline = buildSkyPipeline(false);
+        return skyPipeline;
+    }
+
+    /** The same, blended over the sky instead of added (it can darken: the disc of an eclipse). */
+    public static com.mojang.renderpearl.api.pipeline.RenderPipeline skyPipelineBlend() {
+        if (skyPipelineBlend == null) skyPipelineBlend = buildSkyPipeline(true);
+        return skyPipelineBlend;
+    }
+
+    private static com.mojang.renderpearl.api.pipeline.RenderPipeline buildSkyPipeline(boolean blend) {
+        {
+            return com.mojang.renderpearl.api.pipeline.RenderPipeline.builder()
+                    .withLocation(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "pipeline/sky_procedural" + (blend ? "_blend" : "")))
+                    .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.GLOBALS)
+                    .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.PROJECTION)
+                    .withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.DYNAMIC_TRANSFORMS)
+                    .withVertexShader(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "core/sky_procedural"))
+                    .withFragmentShader(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "core/sky_procedural"))
+                    .withColorTargetState(new com.mojang.renderpearl.api.pipeline.ColorTargetState(blend ? com.mojang.renderpearl.api.pipeline.BlendFunction.TRANSLUCENT : com.mojang.renderpearl.api.pipeline.BlendFunction.OVERLAY))
+                    .withVertexBinding(0, com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_TEX)
+                    .withPrimitiveTopology(com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS)
+                    .withCull(false)
+                    .build();
+        }
+    }
 }

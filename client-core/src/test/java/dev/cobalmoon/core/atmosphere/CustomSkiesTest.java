@@ -60,17 +60,12 @@ class CustomSkiesTest {
     }
 
     @Test
-    void layersMoveSmoothlyAndStayWithinLimits() {
-        for (float t = 0; t < 120; t += 0.05f) {
-            float w = SkyPainter.crossFade(t);
-            assertTrue(w >= 0.199f && w <= 0.801f, "always some web, never a flash");
-            assertTrue(Math.abs(SkyPainter.crossFade(t + 0.05f) - w) < 0.01f, "no jump between frames");
-        }
+    void layersCarryTheirParametersAndStayWithinLimits() {
+        float[] p = SkyPainter.params(SkyPainter.WEB, new float[]{0.1f, 0.2f, 0.3f}, 12.5f, 1.4f, 1.7f, 2f, 0.9f, 0.8f);
+        assertArrayEquals(new float[]{0.1f, 0.2f, 0.3f, SkyPainter.WEB, 12.5f, 1.4f, 1.7f, 2f, 0.9f, 0.8f, 0, 0, 0, 0, 0, 0}, p, 1e-6f,
+                "column-major: secondary colour and mode, then time, brightness, density, detail, then the layer's own values");
         assertEquals(SkyPainter.MAX_SPARKS, SkyPainter.sparkCount(2f, AtmosphereState.Quality.HIGH));
         assertEquals(0, SkyPainter.sparkCount(0f, AtmosphereState.Quality.BALANCED));
-        assertArrayEquals(new int[]{12, 4}, SkyPainter.starTiles(12, 4, 1f), "size 1 is the classic star dome");
-        assertTrue(SkyPainter.starTiles(12, 4, 2f)[0] < 12, "bigger stars: fewer repeats");
-        assertTrue(SkyPainter.webTiles(2f) > SkyPainter.webTiles(0.5f));
         float[] warm = SkyPainter.glowed(new float[]{1f, 0.5f, 0f}, 2f);
         assertTrue(warm[2] > 0.4f, "brightness pushes the core towards white");
     }
@@ -128,5 +123,62 @@ class CustomSkiesTest {
         assertFalse(SkyPreset.VANILLA_ENHANCED.featuredMoon(), "keeps Minecraft's moon");
         assertTrue(SkyPreset.VANILLA_ENHANCED.keepsVanillaSky() && !SkyPreset.VANILLA_ENHANCED.hidesSun());
         assertFalse(SkyPreset.ELECTRIC_WEB.uses(SkyPreset.Element.MOON), "no moon controls on a sky without one");
+    }
+
+    @Test
+    void energyGlowLeavesMostOfTheSkyDark() {
+        for (int[] img : new int[][]{SkyArt.plasma(256, 128, 303, false), SkyArt.web(256, 128, 101, false)}) {
+            long bright = 0, total = 0;
+            double mean = 0;
+            for (int y = 20; y < 90; y++) for (int x = 0; x < 256; x++) {
+                int a = alpha(img[y * 256 + x]);
+                mean += a;
+                total++;
+                if (a > 90) bright++;
+            }
+            mean /= total;
+            System.out.printf("glow mean %.1f, bright %.1f%%%n", mean, 100.0 * bright / total);
+            assertTrue(bright < total * 0.2, "filaments, not a wash of colour: " + 100.0 * bright / total + "%");
+            assertTrue(mean < 60, "mean " + mean);
+        }
+    }
+
+    @Test
+    void menuPicturesShowTheSkyAndAreQuickToMake() {
+        for (SkyPreset preset : new SkyPreset[]{SkyPreset.ELECTRIC_WEB, SkyPreset.COBALMOON, SkyPreset.AMBER_PLASMA}) {
+            SkyConfig c = new SkyConfig();
+            preset.applyTo(c);
+            float[] v = SkyThumbnail.view(c);
+            long t0 = System.nanoTime();
+            int[] px = SkyThumbnail.render(c, 300, 130, 24f, v[0], v[1], 62f);
+            long ms = (System.nanoTime() - t0) / 1_000_000;
+            int bright = 0;
+            for (int p : px) if (((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF) > 420) bright++;
+            System.out.printf("%s picture: %d ms, %d bright pixels%n", preset.id, ms, bright);
+            assertTrue(bright > 30, preset + " shows its light: " + bright);
+            assertTrue(ms < 4000, preset + " took " + ms + " ms");
+        }
+        int[] round = new int[20 * 20];
+        java.util.Arrays.fill(round, 0xFFFFFFFF);
+        SkyThumbnails.round(round, 20, 20, 6);
+        assertEquals(0, round[0] >>> 24, "the corner is cut");
+        assertEquals(255, round[10 * 20 + 10] >>> 24, "the middle stays");
+    }
+
+    /** Writes every sky's menu picture to build/sky-pictures (for looking at them; checks nothing more). */
+    @Test
+    void writeMenuPictures() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Path.of("build", "sky-pictures");
+        java.nio.file.Files.createDirectories(dir);
+        for (SkyPreset preset : SkyPreset.values()) {
+            SkyConfig c = new SkyConfig();
+            preset.applyTo(c);
+            float[] v = SkyThumbnail.view(c);
+            int w = 320, h = 140;
+            int[] px = SkyThumbnail.render(c, w, h, 24f, v[0], v[1], 62f);
+            var img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            img.setRGB(0, 0, w, h, px, 0, w);
+            javax.imageio.ImageIO.write(img, "png", dir.resolve(preset.id + ".png").toFile());
+        }
     }
 }

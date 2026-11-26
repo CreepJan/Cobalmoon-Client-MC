@@ -97,6 +97,29 @@ public final class SkyMesh {
         });
     }
 
+    /**
+     * The whole sky for the procedural layers: from 12 degrees below the horizon up to the zenith, closed at the top
+     * (the last ring meets in a point), so a layer computed from the view direction covers every pixel. Its positions
+     * are the directions; uv is unused.
+     */
+    public static synchronized SkyMesh sphere(int segments, int rings) {
+        return CACHE.computeIfAbsent("sphere" + segments + "x" + rings, k -> {
+            float[] out = new float[segments * rings * 4 * 5];
+            int i = 0;
+            double minEl = Math.toRadians(-12), maxEl = Math.toRadians(90);
+            for (int r = 0; r < rings; r++) {
+                double e0 = minEl + (maxEl - minEl) * r / rings, e1 = minEl + (maxEl - minEl) * (r + 1) / rings;
+                for (int s = 0; s < segments; s++) {
+                    double a0 = 2 * Math.PI * s / segments, a1 = 2 * Math.PI * (s + 1) / segments;
+                    float[][] v = {point(a0, e0), point(a1, e0), point(a1, e1), point(a0, e1)};
+                    float[][] uv = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+                    i = putQuad(out, i, v, uv, true); // seen from inside
+                }
+            }
+            return new SkyMesh(k, out);
+        });
+    }
+
     private static SkyMesh plainDome(String k, int segments, int rings) {
         {
             float[] out = new float[segments * rings * 2 * 4 * 5];
