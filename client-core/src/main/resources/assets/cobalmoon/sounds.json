@@ -131,5 +131,85 @@
       }
     ],
     "subtitle": "cobalmoon.subtitle.killsound"
+  },
+  "hitsound.tick": {
+    "sounds": [
+      {
+        "name": "cobalmoon:hitsounds/tick"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.hitsound"
+  },
+  "hitsound.ding": {
+    "sounds": [
+      {
+        "name": "cobalmoon:hitsounds/ding"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.hitsound"
+  },
+  "hitsound.shield": {
+    "sounds": [
+      {
+        "name": "cobalmoon:hitsounds/shield"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.hitsound"
+  },
+  "hitsound.pop": {
+    "sounds": [
+      {
+        "name": "cobalmoon:hitsounds/pop"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.hitsound"
+  },
+  "hitsound.punch": {
+    "sounds": [
+      {
+        "name": "cobalmoon:hitsounds/punch"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.hitsound"
+  },
+  "hitsound.chime": {
+    "sounds": [
+      {
+        "name": "cobalmoon:hitsounds/chime"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.hitsound"
+  },
+  "hitsound.zap": {
+    "sounds": [
+      {
+        "name": "cobalmoon:hitsounds/zap"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.hitsound"
+  },
+  "hitsound.user": {
+    "sounds": [
+      {
+        "name": "cobalmoon:hitsounds/user"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.hitsound"
+  },
+  "killfx.boom": {
+    "sounds": [
+      {
+        "name": "cobalmoon:killfx/boom"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.killfx.boom"
+  },
+  "killfx.drone": {
+    "sounds": [
+      {
+        "name": "cobalmoon:killfx/drone"
+      }
+    ],
+    "subtitle": "cobalmoon.subtitle.killfx.drone"
   }
 }

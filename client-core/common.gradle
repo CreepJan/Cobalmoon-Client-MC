@@ -121,6 +121,10 @@ dependencies {
     implementation 'org.luaj:luaj-jse:3.0.1'
     include 'org.luaj:luaj-jse:3.0.1'
 
+    // MP3 decoding for your own hitsound (pure Java, LGPL). Bundled; WAV and OGG need nothing extra.
+    implementation 'javazoom:jlayer:1.0.1'
+    include 'javazoom:jlayer:1.0.1'
+
     testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

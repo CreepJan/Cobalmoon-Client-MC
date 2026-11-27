@@ -48,11 +48,20 @@ class CustomSoundsTest {
     void refusesWhatItCannotPlay() throws IOException {
         CustomSounds s = new CustomSounds(dir.resolve("sounds"));
         Path mp3 = Files.writeString(dir.resolve("song.mp3"), "ID3 not really");
-        assertThrows(IOException.class, () -> s.importFile(mp3), "MP3 is not supported");
+        assertThrows(IOException.class, () -> s.importFile(mp3), "an MP3 that is not audio");
         Path fake = Files.writeString(dir.resolve("fake.wav"), "this is text, not audio");
         assertThrows(IOException.class, () -> s.importFile(fake));
-        assertThrows(IOException.class, () -> s.importFile(wav("long.wav", 8)), "longer than 6 s");
+        Path flac = Files.writeString(dir.resolve("song.flac"), "fLaC");
+        assertThrows(IOException.class, () -> s.importFile(flac), "not a supported format");
         assertTrue(s.list().isEmpty(), "nothing invalid is kept");
+    }
+
+    @Test
+    void longSoundsAreCutNotRefused() throws IOException {
+        CustomSounds s = new CustomSounds(dir.resolve("sounds"));
+        String name = s.importFile(wav("long.wav", 8));
+        CustomSounds.Pcm pcm = CustomSounds.decode(s.folder().resolve(name));
+        assertEquals(CustomSounds.MAX_SECONDS, CustomSounds.seconds(pcm), 0.01);
     }
 
     @Test

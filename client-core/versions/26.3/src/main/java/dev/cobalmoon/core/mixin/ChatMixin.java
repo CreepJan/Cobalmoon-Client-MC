@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ChatMixin {
     @Inject(method = "addMessage", at = @At("HEAD"))
     private void cobalmoon$chat(CallbackInfo ci, @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) Component message) {
+        dev.cobalmoon.core.combat.DeathMessages.observe(message); // who killed whom, when the server says so
         Cobalmoon.find().ifPresent(api -> api.events().post(new Events.ChatMessage(message.getString())));
     }
 }

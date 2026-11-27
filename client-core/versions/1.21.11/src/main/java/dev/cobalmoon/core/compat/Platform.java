@@ -120,6 +120,26 @@ public final class Platform {
         });
     }
 
+    /** Player kill effects: drawn with the level's geometry (depth-tested, so walls hide them); nothing when none runs. */
+    public static void registerPlayerKillEffects() {
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.PlayerKillEffects.module();
+            if (m == null || !m.isEnabled() || !m.busy()) return;
+            var cam = ctx.worldState().cameraRenderState.pos;
+            m.draw(new dev.cobalmoon.core.killfx.CollectorCanvas(ctx.commandQueue(), ctx.matrices(), cam.x, cam.y, cam.z));
+        });
+    }
+
+    /** Shows a line in the chat, only on this screen (as the game shows a system message). */
+    public static void showChat(net.minecraft.network.chat.Component line) {
+        Minecraft.getInstance().gui.getChat().addMessage(line);
+    }
+
+    /** Light (block and sky, packed as the renderers use it) at a position of the level, for things drawn there. */
+    public static int lightAt(net.minecraft.client.multiplayer.ClientLevel level, net.minecraft.core.BlockPos pos) {
+        return net.minecraft.client.renderer.LevelRenderer.getLightColor(level, pos);
+    }
+
     /** Target Effects: drawn after the entities (depth-tested, so walls hide it); nothing when there is no target. */
     public static void registerTargetEffects() {
         net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(ctx -> {
@@ -203,8 +223,8 @@ public final class Platform {
         Thread t = new Thread(() -> {
             String path = null;
             try (org.lwjgl.system.MemoryStack stack = org.lwjgl.system.MemoryStack.stackPush()) {
-                var filters = stack.mallocPointer(2);
-                filters.put(stack.UTF8("*.ogg")).put(stack.UTF8("*.wav")).flip();
+                var filters = stack.mallocPointer(3);
+                filters.put(stack.UTF8("*.mp3")).put(stack.UTF8("*.ogg")).put(stack.UTF8("*.wav")).flip();
                 path = org.lwjgl.util.tinyfd.TinyFileDialogs.tinyfd_openFileDialog(title, "", filters, filterName, false);
             } catch (Throwable e) {
                 dev.cobalmoon.core.CobalmoonClient.LOG.warn("File picker failed", e);

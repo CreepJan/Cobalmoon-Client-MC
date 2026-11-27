@@ -114,6 +114,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.CustomGlint());
         modules.register(new dev.cobalmoon.core.modules.TargetRing());
         modules.register(new dev.cobalmoon.core.modules.TargetEffects());
+        modules.register(new dev.cobalmoon.core.modules.PlayerKillEffects());
         modules.register(new dev.cobalmoon.core.modules.Hitbox());
         modules.register(new dev.cobalmoon.core.modules.Saturation());
         modules.register(new dev.cobalmoon.core.modules.DamageNumbers());
@@ -129,6 +130,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         Platform.registerBlockOverlay();
         Platform.registerTargetRing();
         Platform.registerTargetEffects();
+        Platform.registerPlayerKillEffects();
         Platform.registerLandingFx();
         Platform.registerTrails();
         Platform.registerHitbox();

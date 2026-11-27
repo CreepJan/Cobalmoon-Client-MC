@@ -4,9 +4,6 @@
 package dev.cobalmoon.core.sound;
 
 import dev.cobalmoon.core.CobalmoonClient;
-import org.lwjgl.stb.STBVorbis;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
@@ -16,8 +13,6 @@ import javax.sound.sampled.FloatControl;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
-import java.nio.ShortBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -32,15 +27,16 @@ import java.util.stream.Stream;
 
 /**
  * The player's own short sounds: files copied into Cobalmoon's sound folder, decoded once to 16-bit PCM and played
- * locally with a volume and pitch. Supported: Ogg Vorbis ({@code .ogg}, decoded with the game's own stb_vorbis)
- * and uncompressed WAV ({@code .wav}, PCM). Files are only read as audio data, never run; anything too long or
- * unreadable is refused with a reason.
+ * locally with a volume and pitch. Supported: Ogg Vorbis ({@code .ogg}, decoded with the game's own JOrbis),
+ * uncompressed WAV ({@code .wav}, PCM) and MP3 ({@code .mp3}, decoded with JLayer). Files are only read as audio data,
+ * never run; anything unreadable is refused with a reason, and sounds longer than {@link #MAX_SECONDS} are cut there
+ * (with a short fade) instead of being refused.
  */
 public final class CustomSounds {
-    public static final List<String> FORMATS = List.of("ogg", "wav");
-    /** Big enough for any hit sound, small enough that a wrong file cannot eat memory. */
-    static final long MAX_BYTES = 4L * 1024 * 1024;
-    static final double MAX_SECONDS = 6;
+    public static final List<String> FORMATS = List.of("ogg", "wav", "mp3");
+    /** Big enough for any hit sound (and a whole song as MP3, which is cut), small enough that a wrong file cannot eat memory. */
+    public static final long MAX_BYTES = 10L * 1024 * 1024;
+    public static final double MAX_SECONDS = 6;
 
     /** Decoded audio: interleaved signed 16-bit little-endian samples. */
     record Pcm(byte[] data, int channels, int rate) {}
@@ -69,6 +65,13 @@ public final class CustomSounds {
         return out;
     }
 
+    /** Whether a file name has one of the supported extensions. */
+    public static boolean supportedName(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        int dot = n.lastIndexOf('.');
+        return dot > 0 && FORMATS.contains(n.substring(dot + 1));
+    }
+
     static boolean supported(Path p) {
         String n = p.getFileName().toString().toLowerCase(Locale.ROOT);
         int dot = n.lastIndexOf('.');
@@ -80,8 +83,8 @@ public final class CustomSounds {
      * {@link IOException} with a readable reason otherwise (wrong format, too big, too long).
      */
     public String importFile(Path source) throws IOException {
-        if (!supported(source)) throw new IOException("unsupported format (use .ogg or .wav)");
-        if (Files.size(source) > MAX_BYTES) throw new IOException("file too big (max 4 MB)");
+        if (!supported(source)) throw new IOException("unsupported format (use .mp3, .ogg or .wav)");
+        if (Files.size(source) > MAX_BYTES) throw new IOException("file too big (max 10 MB)");
         decode(source); // validates: throws if it is not audio we can play
         Files.createDirectories(dir);
         String name = source.getFileName().toString().replaceAll("[^A-Za-z0-9._ -]", "_");
@@ -140,35 +143,110 @@ public final class CustomSounds {
 
     static Pcm decode(Path file) throws IOException {
         String n = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (Files.size(file) > MAX_BYTES) throw new IOException("file too big (max 10 MB)");
         byte[] bytes = Files.readAllBytes(file);
-        if (bytes.length > MAX_BYTES) throw new IOException("file too big (max 4 MB)");
-        Pcm pcm = n.endsWith(".ogg") ? decodeOgg(bytes) : decodeWav(bytes);
-        double seconds = pcm.data().length / 2.0 / pcm.channels() / pcm.rate();
-        if (seconds > MAX_SECONDS) throw new IOException("sound too long (max 6 s)");
-        return pcm;
+        Pcm pcm = n.endsWith(".ogg") ? decodeOgg(bytes) : n.endsWith(".mp3") ? decodeMp3(bytes) : decodeWav(bytes);
+        if (pcm.channels() > 2) pcm = firstTwoChannels(pcm);
+        return cut(pcm);
     }
 
-    static Pcm decodeOgg(byte[] bytes) throws IOException {
-        ByteBuffer in = MemoryUtil.memAlloc(bytes.length);
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            in.put(bytes).flip();
-            IntBuffer channels = stack.mallocInt(1), rate = stack.mallocInt(1);
-            ShortBuffer samples = STBVorbis.stb_vorbis_decode_memory(in, channels, rate);
-            if (samples == null) throw new IOException("not a valid Ogg Vorbis file");
-            try {
-                byte[] out = new byte[samples.remaining() * 2];
-                for (int i = 0; samples.hasRemaining(); i += 2) {
-                    short s = samples.get();
-                    out[i] = (byte) s;
-                    out[i + 1] = (byte) (s >> 8);
-                }
-                return new Pcm(out, channels.get(0), rate.get(0));
-            } finally {
-                MemoryUtil.memFree(samples);
+    /** Length in seconds. */
+    static double seconds(Pcm p) { return p.data().length / 2.0 / p.channels() / p.rate(); }
+
+    /** Cut to {@link #MAX_SECONDS}, on a whole frame, with a short fade so the cut does not click. Tested. */
+    static Pcm cut(Pcm p) {
+        int frame = 2 * p.channels();
+        long limit = (long) (p.rate() * MAX_SECONDS) * frame;
+        if (p.data().length <= limit) return p;
+        int max = (int) limit;
+        byte[] d = java.util.Arrays.copyOf(p.data(), max);
+        int fadeFrames = Math.min(max / frame, p.rate() / 50);
+        for (int i = 0; i < fadeFrames; i++) {
+            float g = (fadeFrames - i) / (float) fadeFrames;
+            for (int c = 0; c < p.channels(); c++) {
+                int at = max - (fadeFrames - i) * frame + c * 2;
+                short s = (short) ((d[at] & 0xFF) | (d[at + 1] << 8));
+                s = (short) (s * g);
+                d[at] = (byte) s;
+                d[at + 1] = (byte) (s >> 8);
             }
-        } finally {
-            MemoryUtil.memFree(in);
         }
+        return new Pcm(d, p.channels(), p.rate());
+    }
+
+    private static Pcm firstTwoChannels(Pcm p) {
+        int ch = p.channels(), frames = p.data().length / (2 * ch);
+        byte[] out = new byte[frames * 4];
+        for (int i = 0; i < frames; i++) System.arraycopy(p.data(), i * 2 * ch, out, i * 4, 4);
+        return new Pcm(out, 2, p.rate());
+    }
+
+    /** MP3 (MPEG-1/2 layer III) with JLayer; stops reading once it has more than the maximum length. */
+    static Pcm decodeMp3(byte[] bytes) throws IOException {
+        javazoom.jl.decoder.Bitstream bits = new javazoom.jl.decoder.Bitstream(new ByteArrayInputStream(bytes));
+        javazoom.jl.decoder.Decoder dec = new javazoom.jl.decoder.Decoder();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int rate = 0, channels = 0;
+        try {
+            while (true) {
+                javazoom.jl.decoder.Header h = bits.readFrame();
+                if (h == null) break;
+                javazoom.jl.decoder.SampleBuffer sb = (javazoom.jl.decoder.SampleBuffer) dec.decodeFrame(h, bits);
+                if (rate == 0) {
+                    rate = sb.getSampleFrequency();
+                    channels = sb.getChannelCount();
+                }
+                short[] s = sb.getBuffer();
+                for (int i = 0, len = sb.getBufferLength(); i < len; i++) {
+                    out.write(s[i] & 0xFF);
+                    out.write((s[i] >> 8) & 0xFF);
+                }
+                bits.closeFrame();
+                if (out.size() > (long) (rate * (MAX_SECONDS + 0.5)) * channels * 2) break; // the rest would be cut anyway
+            }
+        } catch (javazoom.jl.decoder.JavaLayerException e) {
+            if (out.size() == 0) throw new IOException("not a readable MP3 file");
+        } finally {
+            try {
+                bits.close();
+            } catch (javazoom.jl.decoder.BitstreamException ignored) {
+                // closing only
+            }
+        }
+        if (rate == 0 || out.size() == 0) throw new IOException("no audio in this MP3 file");
+        return new Pcm(out.toByteArray(), channels, rate);
+    }
+
+    /**
+     * Ogg Vorbis with the game's own pure-Java decoder (JOrbis): no native memory to hand back, so nothing can be freed
+     * with the wrong allocator. Stops reading once it has more than the maximum length.
+     */
+    static Pcm decodeOgg(byte[] bytes) throws IOException {
+        net.minecraft.client.sounds.JOrbisAudioStream src;
+        try {
+            src = new net.minecraft.client.sounds.JOrbisAudioStream(new ByteArrayInputStream(bytes));
+        } catch (IOException | RuntimeException e) {
+            throw new IOException("not a valid Ogg Vorbis file");
+        }
+        AudioFormat f = src.getFormat();
+        int channels = f.getChannels(), rate = Math.round(f.getSampleRate());
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        long limit = (long) (rate * (MAX_SECONDS + 0.5)) * channels * 2;
+        try {
+            while (out.size() < limit && src.readChunk(v -> {
+                int s = Math.round(Math.max(-1f, Math.min(1f, v)) * 32767f);
+                out.write(s & 0xFF);
+                out.write((s >> 8) & 0xFF);
+            })) {
+                // keeps reading
+            }
+        } catch (RuntimeException e) {
+            throw new IOException("not a valid Ogg Vorbis file");
+        } finally {
+            src.close();
+        }
+        if (out.size() == 0) throw new IOException("no audio in this Ogg file");
+        return new Pcm(out.toByteArray(), channels, rate);
     }
 
     static Pcm decodeWav(byte[] bytes) throws IOException {

@@ -1576,6 +1576,7 @@ public final class ClientMenu {
         if (m instanceof dev.cobalmoon.core.modules.CustomGlint cg) glintEditor(c, cg);
         if (m instanceof dev.cobalmoon.core.modules.TargetRing tr) ringEditor(c, tr);
         if (m instanceof dev.cobalmoon.core.modules.TargetEffects te) targetEffectsEditor(c, te);
+        if (m instanceof dev.cobalmoon.core.modules.PlayerKillEffects pk) playerKillEditor(c, pk);
         if (m instanceof dev.cobalmoon.core.modules.HitColorModule hc) hitColorEditor(c, hc);
         if (m instanceof dev.cobalmoon.core.modules.FreeLook fl) freeLookEditor(c, fl);
         if (m instanceof ChatMacros cm) chatMacrosEditor(c, cm);
@@ -1753,7 +1754,8 @@ public final class ClientMenu {
         } else if (els.isEmpty() && m.settings().stream().allMatch(Setting::isHidden) && !(m instanceof ViewModel) && !(m instanceof dev.cobalmoon.core.modules.Saturation)
                 && !(m instanceof dev.cobalmoon.core.modules.MotionBlur) && !(m instanceof dev.cobalmoon.core.modules.Performance)
                 && !(m instanceof dev.cobalmoon.core.modules.MouseTweaks) && !(m instanceof dev.cobalmoon.core.modules.VisualRatio)
-                && !(m instanceof dev.cobalmoon.core.modules.GammaUtils) && !(m instanceof dev.cobalmoon.core.modules.TargetEffects)) {
+                && !(m instanceof dev.cobalmoon.core.modules.GammaUtils) && !(m instanceof dev.cobalmoon.core.modules.TargetEffects)
+                && !(m instanceof dev.cobalmoon.core.modules.PlayerKillEffects)) {
             infoRow(c, Tr.of("cobalmoon.editor.no_settings"), FAINT);
         }
         shareRows(c, m);
@@ -3744,6 +3746,44 @@ public final class ClientMenu {
             modules.markDirty(tr);
         });
         infoRow(c, Tr.of("cobalmoon.trails.help"), FAINT);
+    }
+
+    // ---- Player kill effects -------------------------------------------------------------------------------
+
+    /** The effect to use, a preview in the world, that effect's settings by group, the common ones, and restoring. */
+    private void playerKillEditor(GuiCanvas c, dev.cobalmoon.core.modules.PlayerKillEffects pk) {
+        infoRow(c, Tr.of("cobalmoon.pkfx.local"), MUTED);
+        section(c, Tr.of("cobalmoon.pkfx.effect"));
+        var effects = dev.cobalmoon.core.modules.PlayerKillEffects.Effect.values();
+        int g = d(6), cols = 2, bw = (rw - g) / cols, bhh = d(32);
+        for (int i = 0; i < effects.length; i++) {
+            var e = effects[i];
+            int bx = rx + (i % cols) * (bw + g), by = cy + (i / cols) * (bhh + g);
+            String name = Tr.of("cobalmoon.pkfx.effect." + e.name().toLowerCase(Locale.ROOT));
+            if (!measuring) Glass.button(c, bx, by, bw, bhh, Glass.ellipsize(c, name, bw - d(12), fs(12), true), pk.chosenEffect() == e,
+                    hover(bx, by, bw, bhh), true, fs(12));
+            hit(bx, by, bw, bhh, () -> { pk.choose(e); modules.markDirty(pk); });
+        }
+        cy += ((effects.length + cols - 1) / cols) * (bhh + g) + d(4);
+        String id = pk.effectId();
+        infoRow(c, Tr.of("cobalmoon." + id + ".help"), FAINT);
+        buttonRow(c, Tr.of("cobalmoon.pkfx.preview"), true, () -> {
+            if (!pk.isEnabled()) pk.setEnabled(true);
+            dev.cobalmoon.core.compat.Platform.closeScreen();
+            pk.previewInWorld();
+        });
+        infoRow(c, Tr.of("cobalmoon.pkfx.preview.help"), FAINT);
+        var groups = pk.effectSections();
+        for (int i = 0; i < groups.size(); i++) {
+            section(c, Tr.of(pk.sectionTitle(i)));
+            for (Setting<?> s : groups.get(i)) settingRow(c, s, pk);
+        }
+        section(c, Tr.of("cobalmoon.pkfx.section.detection"));
+        for (Setting<?> s : pk.commonSettings()) settingRow(c, s, pk);
+        infoRow(c, Tr.of("cobalmoon.pkfx.confirm.help"), FAINT);
+        section(c, Tr.of("cobalmoon.tfx.section.reset"));
+        buttonPair(c, Tr.of("cobalmoon.pkfx.reset_effect"), false, () -> { pk.resetEffect(); modules.markDirty(pk); },
+                Tr.of("cobalmoon.tfx.reset_all"), false, () -> { pk.resetAll(); modules.markDirty(pk); });
     }
 
     // ---- Target Effects ------------------------------------------------------------------------------------

@@ -20,6 +20,7 @@ abstract class ChatMixin {
     @Inject(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V",
             at = @At("HEAD"))
     private void cobalmoon$chat(Component message, MessageSignature signature, GuiMessageTag tag, CallbackInfo ci) {
+        dev.cobalmoon.core.combat.DeathMessages.observe(message); // who killed whom, when the server says so
         Cobalmoon.find().ifPresent(api -> api.events().post(new Events.ChatMessage(message.getString())));
     }
 }

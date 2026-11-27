@@ -125,6 +125,26 @@ public final class Platform {
         });
     }
 
+    /** Player kill effects: drawn with the level's geometry (depth-tested, so walls hide them); nothing when none runs. */
+    public static void registerPlayerKillEffects() {
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
+            var m = dev.cobalmoon.core.modules.PlayerKillEffects.module();
+            if (m == null || !m.isEnabled() || !m.busy()) return;
+            var cam = ctx.levelState().cameraRenderState.pos;
+            m.draw(new dev.cobalmoon.core.killfx.CollectorCanvas(ctx.submitNodeCollector(), ctx.poseStack(), cam.x, cam.y, cam.z));
+        });
+    }
+
+    /** Shows a line in the chat, only on this screen (as the game shows a system message). */
+    public static void showChat(net.minecraft.network.chat.Component line) {
+        Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(line);
+    }
+
+    /** Light (block and sky, packed as the renderers use it) at a position of the level, for things drawn there. */
+    public static int lightAt(net.minecraft.client.multiplayer.ClientLevel level, net.minecraft.core.BlockPos pos) {
+        return net.minecraft.util.LightCoordsUtil.getLightCoords(level, pos);
+    }
+
     /** Target Effects: with the level's other geometry (depth-tested, so walls hide it); nothing when there is no target. */
     public static void registerTargetEffects() {
         net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
@@ -215,7 +235,7 @@ public final class Platform {
     public static void pickAudioFile(String title, String filterName, java.util.function.Consumer<String> done) {
         if (pickerCallback != null) return; // one picker at a time
         var filters = org.lwjgl.sdl.SDL_DialogFileFilter.malloc(1);
-        java.nio.ByteBuffer name = org.lwjgl.system.MemoryUtil.memUTF8(filterName), pattern = org.lwjgl.system.MemoryUtil.memUTF8("ogg;wav");
+        java.nio.ByteBuffer name = org.lwjgl.system.MemoryUtil.memUTF8(filterName), pattern = org.lwjgl.system.MemoryUtil.memUTF8("mp3;ogg;wav");
         filters.get(0).name(name).pattern(pattern);
         pickerCallback = org.lwjgl.sdl.SDL_DialogFileCallback.create((userdata, list, filter) -> {
             String picked = null;

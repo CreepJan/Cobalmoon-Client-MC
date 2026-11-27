@@ -27,6 +27,7 @@
     "MessageScreenMixin",
     "ProgressScreenMixin",
     "LevelLoadTrackerAccessor",
+    "SoundBufferLibraryMixin",
     "ButtonStyleMixin",
     "SliderStyleMixin",
     "WeatherMixin",

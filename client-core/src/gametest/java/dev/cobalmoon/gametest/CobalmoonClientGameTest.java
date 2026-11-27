@@ -321,6 +321,11 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
         }
         dev.cobalmoon.core.CobalmoonClient.LOG.info("PVP-DIAG clickAttacks={} attacks={} hits={} aim={}", clickAttacks, attacks.size(), hits.size(), aim);
         check(!hits.isEmpty(), "attacking the villager produced a confirmed hit (attacks sent: " + attacks.size() + ", aiming at: " + aim + ")");
+        // hitsounds play on every confirmed hit, mobs included (this one is not a crit)
+        check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.VisualModules.Hitsounds.played()) > 0, "a hitsound played on hitting the villager");
+        check(ctx.computeOnClient(mc -> java.util.stream.Stream.of("tick", "ding", "shield", "pop", "punch", "chime", "zap").allMatch(n ->
+                mc.getSoundManager().getSoundEvent(net.minecraft.resources.Identifier.fromNamespaceAndPath("cobalmoon", "hitsound." + n)) != null)),
+                "Cobalmoon's own hitsounds are loaded");
         double reach = hits.get(0).distance();
         check(reach > 0.5 && reach < 3.5, "reach measured to the hitbox: " + reach);
         ctx.takeScreenshot("cobalmoon-pvp-hud");
@@ -3606,6 +3611,148 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             server.runCommand("kill @e[type=minecraft:zombie]");
             server.runCommand("time set 6000");
             ctx.waitTicks(3);
+        }
+
+        // --- Hitsound file: an MP3 attached to the module is decoded and played through the game's sound engine.
+        if (runs("Hitsound file")) {
+            java.nio.file.Path folder = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.CritSounds.sounds().folder());
+            try {
+                java.nio.file.Files.createDirectories(folder);
+                java.nio.file.Path src = null;
+                for (java.nio.file.Path d = java.nio.file.Path.of("").toAbsolutePath(); d != null && src == null; d = d.getParent()) {
+                    java.nio.file.Path f = d.resolve("client-core/src/test/resources/sounds/tone.mp3");
+                    if (java.nio.file.Files.exists(f)) src = f;
+                }
+                java.nio.file.Files.copy(src, folder.resolve("test-hit.mp3"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+            ctx.runOnClient(mc -> {
+                var hs = module("hitsounds");
+                hs.setEnabled(true);
+                hs.setting("file").fromJson("test-hit.mp3");
+                hs.setting("sound").fromJson("FILE");
+            });
+            ctx.waitFor(mc -> dev.cobalmoon.core.sound.UserSound.state() != dev.cobalmoon.core.sound.UserSound.State.LOADING, 200);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.sound.UserSound.state()) == dev.cobalmoon.core.sound.UserSound.State.READY,
+                    "the MP3 is decoded: " + ctx.computeOnClient(mc -> dev.cobalmoon.core.sound.UserSound.error()));
+            check(ctx.computeOnClient(mc -> Math.abs(dev.cobalmoon.core.sound.UserSound.seconds() - 0.5) < 0.1), "its length is right");
+            long before = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.VisualModules.Hitsounds.played());
+            ctx.runOnClient(mc -> ((dev.cobalmoon.api.setting.ActionSetting) module("hitsounds").setting("test")).run());
+            ctx.waitTicks(10);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.VisualModules.Hitsounds.played()) > before, "the attached sound played");
+            // the engine got the decoded file, not the silent placeholder
+            check(ctx.computeOnClient(mc -> {
+                var lib = new net.minecraft.client.sounds.SoundBufferLibrary(mc.getResourceManager());
+                return lib.getCompleteBuffer(dev.cobalmoon.core.sound.UserSound.PLACEHOLDER).getNow(null) == dev.cobalmoon.core.sound.UserSound.buffer();
+            }), "the sound engine gets the attached file");
+            ctx.runOnClient(mc -> {
+                var hs = module("hitsounds");
+                hs.setting("sound").fromJson("ORB");
+                hs.setting("file").fromJson("");
+            });
+        }
+
+        // --- Player kill effects (Drone Hit): the preview runs the whole sequence; death messages; mobs never fire it.
+        if (runs("Player kill effects")) {
+            server.runCommand("time set 6000");
+            server.runCommand("tp @p 250.5 -60 250.5 0 5");
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                var pk = (dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects");
+                pk.setEnabled(true);
+                pk.previewInWorld();
+            });
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects")).runningCount()) == 1, "the preview runs");
+            ctx.waitTicks(6);
+            ctx.takeScreenshot("cobalmoon-dronehit-1-run");
+            ctx.waitTicks(14);
+            ctx.takeScreenshot("cobalmoon-dronehit-2-drone");
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-dronehit-3-close");
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-dronehit-4-blast");
+            ctx.waitTicks(6);
+            ctx.takeScreenshot("cobalmoon-dronehit-5-fire");
+            ctx.waitTicks(12);
+            ctx.takeScreenshot("cobalmoon-dronehit-6-smoke");
+            ctx.waitTicks(40);
+            // a close look at the drone: a slow runner, the drone coming head-on
+            ctx.runOnClient(mc -> {
+                var pk = (dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects");
+                pk.setting("drone_hit_run_speed").fromJson(2.0);
+                pk.setting("drone_hit_entry").fromJson("HEAD_ON");
+                pk.previewInWorld();
+            });
+            // the runner's arms, up close, at a few moments of the stride
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("cobalmoon-dronehit-arms-a");
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-dronehit-arms-b");
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("cobalmoon-dronehit-arms-c");
+            ctx.waitTicks(8);
+            ctx.takeScreenshot("cobalmoon-dronehit-7-closeup");
+            ctx.waitTicks(90); // the explosion lingers (4.6 s by default)
+            ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects")).resetEffect());
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects")).runningCount()) == 0, "it ends on its own");
+            checkShadersCompiled();
+            // every other effect: plays in the world, two moments of it, and ends on its own
+            for (var fx : dev.cobalmoon.core.modules.PlayerKillEffects.Effect.values()) {
+                if (fx == dev.cobalmoon.core.modules.PlayerKillEffects.Effect.DRONE_HIT) continue;
+                ctx.runOnClient(mc -> {
+                    var pk = (dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects");
+                    pk.choose(fx);
+                    pk.previewInWorld();
+                });
+                int len = Math.round(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects")).currentDuration()) * 20);
+                String name = fx.name().toLowerCase(java.util.Locale.ROOT);
+                ctx.waitTicks(Math.max(4, Math.round(len * 0.3f)));
+                ctx.takeScreenshot("cobalmoon-pkfx-" + name + "-a");
+                ctx.waitTicks(Math.max(4, Math.round(len * 0.3f)));
+                ctx.takeScreenshot("cobalmoon-pkfx-" + name + "-b");
+                ctx.waitTicks(len);
+                check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects")).runningCount()) == 0, name + " ends on its own");
+            }
+            ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects")).choose(dev.cobalmoon.core.modules.PlayerKillEffects.Effect.DRONE_HIT));
+            checkShadersCompiled();
+            // a death message naming you confirms a kill; another killer does not
+            ctx.runOnClient(mc -> {
+                Platform.showChat(net.minecraft.network.chat.Component.translatable("death.attack.player", "Rival", mc.player.getName()));
+                Platform.showChat(net.minecraft.network.chat.Component.translatable("death.attack.player", "Other", "Someone"));
+            });
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.combat.DeathMessages.verdict("Rival", mc.player.getName().getString(),
+                    mc.player.getDisplayName().getString(), System.currentTimeMillis(), 3000)) == dev.cobalmoon.core.combat.DeathMessages.Verdict.BY_YOU,
+                    "a death message naming you is your kill");
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.combat.DeathMessages.verdict("Other", mc.player.getName().getString(),
+                    mc.player.getDisplayName().getString(), System.currentTimeMillis(), 3000)) == dev.cobalmoon.core.combat.DeathMessages.Verdict.BY_OTHER,
+                    "someone else's kill is not yours");
+            // a mob kill never starts it
+            long before = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.PlayerKillEffects.started());
+            ctx.runOnClient(mc -> Cobalmoon.api().events().post(new dev.cobalmoon.api.event.Events.Kill(12345, "Zombie", 250, -60, 255, false)));
+            ctx.waitTicks(40);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.PlayerKillEffects.started()) == before, "a mob kill does not start it");
+            // turning it off mid-way clears everything
+            ctx.runOnClient(mc -> ((dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects")).previewInWorld());
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> module("player_kill_effects").setEnabled(false));
+            check(ctx.computeOnClient(mc -> ((dev.cobalmoon.core.modules.PlayerKillEffects) module("player_kill_effects")).runningCount()) == 0, "off: nothing left");
+            // the panel
+            ctx.runOnClient(mc -> module("player_kill_effects").setEnabled(true));
+            ctx.getInput().pressKey(RIGHT_SHIFT);
+            ctx.waitFor(mc -> Platform.currentEditor() != null);
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.KILL_EFFECTS);
+                menu.select(module("player_kill_effects"));
+            });
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("cobalmoon-menu-player-kill");
+            ctx.runOnClient(mc -> {
+                Platform.closeScreen();
+                module("player_kill_effects").setEnabled(false);
+            });
         }
 
         // --- RGB mode: the HUD cycles through the rainbow while drawing, but the saved colours never change.
