@@ -46,6 +46,26 @@ public final class ClientSettings {
         return List.of(reduceMotion, snapping, editorHints, menuSounds, searchSettings, sharePosition, shareEnabled);
     }
 
+    /** These preferences as a profile holds them. */
+    public Map<String, Object> profileState() {
+        return snapshot();
+    }
+
+    /** Applies a profile's preferences; one it does not have goes back to its default. */
+    public void applyProfileState(Map<?, ?> state) {
+        for (Setting<?> s : saved()) {
+            if (state.containsKey(s.key())) s.fromJson(state.get(s.key()));
+            else s.reset();
+        }
+    }
+
+    /** Every preference at its default value. */
+    public Map<String, Object> profileDefaults() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (Setting<?> s : saved()) m.put(s.key(), s.defaultValue());
+        return m;
+    }
+
     private Map<String, Object> snapshot() {
         Map<String, Object> m = new LinkedHashMap<>();
         for (Setting<?> s : saved()) m.put(s.key(), s.toJson());

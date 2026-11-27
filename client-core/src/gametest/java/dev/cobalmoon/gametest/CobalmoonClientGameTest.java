@@ -1116,30 +1116,61 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.ScoreboardModule.read() == null), "no sidebar: nothing to show");
         }
 
-        // --- Configs: save the live settings, change one, see "unsaved", apply back, export and preview an import.
-        if (runs("Configs: save the live settings, change one, see \"unsaved\", apply back, export and preview an import.")) {
+        // --- Profiles: Default and the 20 modes exist, templates name only real modules and settings, a mode is
+        // applied without touching Default, unsaved changes show, and the page draws with a mode selected.
+        if (runs("Profiles: Default and the 20 modes exist, templates name only real modules and settings, a mode is applied without touching Default, unsaved changes show, and the page draws with a mode selected.")) {
+            String[] keep = new String[1];
             ctx.runOnClient(mc -> {
                 var cfgs = dev.cobalmoon.core.CobalmoonClient.configs();
                 try {
-                    var e = cfgs.create("Game test");
+                    keep[0] = cfgs.create("Game test").id(); // the live state before this test, to put back
+                    check(cfgs.builtins().size() == 21, "Default and 20 modes: " + cfgs.builtins().size());
+                    for (var tpl : dev.cobalmoon.core.configs.ProfileTemplates.ALL) {
+                        for (var d : tpl.diff().entrySet()) {
+                            var m = module(d.getKey());
+                            if (d.getValue().get("settings") instanceof java.util.Map<?, ?> st) {
+                                for (Object k : st.keySet()) check(m.setting(String.valueOf(k)) != null, tpl.id() + ": no setting " + d.getKey() + "." + k);
+                            }
+                        }
+                        check(!tpl.diff().isEmpty(), tpl.id() + " changes something");
+                    }
+                    boolean defaultArmor = (Boolean) ((java.util.Map<?, ?>) cfgs.find("default").modules().get("armor")).get("enabled");
+                    cfgs.apply("mode-nodebuff");
+                    check(module("armor").isEnabled() && module("potions").isEnabled() && module("pvp_items").isEnabled(), "NoDebuff turns on its HUD");
+                    check("POTION".equals(module("pvp_items").setting("kit").toJson()), "NoDebuff counts potions: " + module("pvp_items").setting("kit").toJson());
+                    check(!cfgs.hasChangesNow(), "nothing unsaved right after switching");
                     module("fps").setEnabled(!module("fps").isEnabled());
-                    Thread.sleep(600);
-                    check(cfgs.activeHasChanges(), "a change shows as unsaved");
-                    cfgs.apply(e.id());
-                    check(cfgs.changedModules().isEmpty(), "applied: back to the saved state, but differs in " + cfgs.changedModules());
-                    var preview = cfgs.preview(cfgs.export(e.id()));
+                    check(cfgs.hasChangesNow(), "a change shows as unsaved");
+                    cfgs.apply("mode-nodebuff");
+                    check(cfgs.changedModules().isEmpty(), "reloaded: back to the profile, but differs in " + cfgs.changedModules());
+                    check(((java.util.Map<?, ?>) cfgs.find("default").modules().get("armor")).get("enabled").equals(defaultArmor), "Default untouched");
+                    check(keep[0].equals(cfgs.previousId()), "previous profile remembered");
+                    var preview = cfgs.preview(cfgs.export("mode-nodebuff"));
                     check(!preview.modules().isEmpty() && !preview.otherVersion(), "its own code previews cleanly");
-                    cfgs.duplicate(e.id(), "(copy)");
+                    var file = cfgs.exportFile("mode-nodebuff");
+                    check(cfgs.previewFile(file).modules().size() == preview.modules().size(), "its own file previews cleanly");
+                    java.nio.file.Files.deleteIfExists(file);
                 } catch (Exception ex) {
                     throw new AssertionError(ex);
                 }
             });
             ctx.getInput().pressKey(RIGHT_SHIFT);
             ctx.waitFor(mc -> Platform.currentEditor() != null);
-            ctx.runOnClient(mc -> Platform.currentEditor().menu().setPage(dev.cobalmoon.core.editor.ClientMenu.Page.CONFIGS));
+            ctx.runOnClient(mc -> {
+                var menu = Platform.currentEditor().menu();
+                menu.setPage(dev.cobalmoon.core.editor.ClientMenu.Page.CONFIGS);
+                menu.selectProfile("mode-nodebuff");
+            });
             ctx.waitTicks(8);
-            ctx.takeScreenshot("cobalmoon-menu-configs");
+            ctx.takeScreenshot("cobalmoon-menu-profiles");
             ctx.runOnClient(mc -> Platform.closeScreen());
+            ctx.runOnClient(mc -> {
+                try {
+                    dev.cobalmoon.core.CobalmoonClient.configs().apply(keep[0]);
+                } catch (java.io.IOException ex) {
+                    throw new AssertionError(ex);
+                }
+            });
         }
 
         // --- Crit Sounds: a real crit (attacking while falling) plays the sound; a normal hit on the ground does not.
@@ -3695,20 +3726,38 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             ctx.runOnClient(mc -> Platform.closeScreen());
         }
 
-        // --- Server profile: saved for example.net, applied on a subdomain, restored on leave.
-        if (runs("Server profile: saved for example.net, applied on a subdomain, restored on leave.")) {
+        // --- Server profiles: off by default; with a rule, joining a matching address switches, leaving goes back,
+        // unsaved changes are never dropped, and an address with no rule keeps the active profile.
+        if (runs("Server profiles: off by default; with a rule, joining a matching address switches, leaving goes back, unsaved changes are never dropped, and an address with no rule keeps the active profile.")) {
             var profiles = (dev.cobalmoon.core.modules.ServerProfilesModule) module("server_profiles");
             ctx.runOnClient(mc -> {
-                float normal = fps.layout().scale;
-                fps.layout().setScale(2.5f);
-                profiles.saveFor("example.net", dev.cobalmoon.core.share.ConfigShare.collect(
-                        Cobalmoon.api().modules().all(), dev.cobalmoon.core.share.ConfigShare.Scope.ALL, dev.cobalmoon.core.share.ConfigShare.NOT_SHARED));
-                fps.layout().setScale(normal);
-                profiles.simulateJoin("mc.example.net:25565");
-                check("example.net".equals(profiles.activeHost()), "profile of the parent domain loaded");
-                check(fps.layout().scale == 2.5f, "profile applied: " + fps.layout().scale);
-                profiles.simulateLeave();
-                check(fps.layout().scale == normal, "your normal settings restored on leave: " + fps.layout().scale);
+                var cfgs = dev.cobalmoon.core.CobalmoonClient.configs();
+                try {
+                    // earlier tests left the live settings changed; start from a saved profile so nothing is "unsaved"
+                    String home = cfgs.create("Server test").id();
+                    check(!profiles.autoSwitch().get(), "automatic switching starts off");
+                    profiles.addRule("example.net", "mode-uhc");
+                    profiles.simulateJoin("mc.example.net:25565");
+                    check(home.equals(cfgs.activeId()), "off: nothing switches");
+                    profiles.autoSwitch().set(true);
+                    profiles.simulateJoin("mc.example.net:25565");
+                    check("mode-uhc".equals(cfgs.activeId()), "the rule's profile loaded: " + cfgs.activeId() + " (" + profiles.lastNotice() + ")");
+                    check(module("coordinates").isEnabled(), "UHC shows coordinates");
+                    profiles.simulateLeave();
+                    check(home.equals(cfgs.activeId()), "back to the previous profile on leave: " + cfgs.activeId());
+                    profiles.simulateJoin("play.other.org");
+                    check(home.equals(cfgs.activeId()), "no rule: the active profile stays");
+                    profiles.simulateLeave();
+                    module("fps").setEnabled(!module("fps").isEnabled()); // an unsaved change
+                    profiles.simulateJoin("mc.example.net");
+                    check(home.equals(cfgs.activeId()), "unsaved changes: no switch");
+                    module("fps").setEnabled(!module("fps").isEnabled());
+                    profiles.simulateLeave();
+                    profiles.removeRule(0);
+                    profiles.autoSwitch().set(false);
+                } catch (Exception ex) {
+                    throw new AssertionError(ex);
+                }
             });
         }
 

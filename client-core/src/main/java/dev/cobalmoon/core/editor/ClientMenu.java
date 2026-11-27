@@ -2760,12 +2760,17 @@ public final class ClientMenu {
         });
     }
 
-    // ---- Configs page --------------------------------------------------------------------------------
+    // ---- Profiles page --------------------------------------------------------------------------------
 
-    private String cfgSelected, cfgConfirmDelete, cfgStatus;
+    private String cfgSelected, cfgConfirmDelete, cfgConfirmReset, cfgPendingSwitch, cfgStatus;
     private boolean cfgStatusWarn, numText;
     private long cfgStatusAt;
     private dev.cobalmoon.core.configs.Configs.Preview cfgImport;
+
+    /** Selects a profile card on the Profiles page (for tests and links). */
+    public void selectProfile(String id) {
+        cfgSelected = id;
+    }
 
     private void cfgSay(String key, boolean warn, Object... args) {
         cfgStatus = Tr.of(key, args);
@@ -2773,20 +2778,20 @@ public final class ClientMenu {
         cfgStatusAt = System.currentTimeMillis();
     }
 
-    /** Runs a config action, reporting a failure instead of throwing out of the menu. */
+    /** Runs a profile action, reporting a failure instead of throwing out of the menu. */
     private void cfgDo(String okKey, IoAction a) {
         try {
             a.run();
             if (okKey != null) cfgSay(okKey, false);
         } catch (java.io.IOException | RuntimeException e) {
-            CobalmoonClient.LOG.warn("Config action failed", e);
+            CobalmoonClient.LOG.warn("Profile action failed", e);
             cfgSay("cobalmoon.cfg.error", true, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
         }
     }
 
     private interface IoAction { void run() throws java.io.IOException; }
 
-    /** A text field for a config's name (Enter saves, Esc cancels). */
+    /** A text field for a name or address (Enter saves, Esc cancels). */
     private void cfgNameField(int x, int y, int w, int h, String key, String current, java.util.function.Consumer<String> save) {
         hit(x, y, w, h, () -> {
             commitNumber();
@@ -2800,19 +2805,61 @@ public final class ClientMenu {
         });
     }
 
+    /** Switches profile, first asking what to do with unsaved changes. */
+    private void cfgSwitch(dev.cobalmoon.core.configs.Configs cfgs, String id) {
+        if (cfgs.hasChangesNow()) {
+            cfgPendingSwitch = id;
+            cfgConfirmDelete = null;
+            cfgConfirmReset = null;
+            return;
+        }
+        cfgApplyNow(cfgs, id);
+    }
+
+    private void cfgApplyNow(dev.cobalmoon.core.configs.Configs cfgs, String id) {
+        cfgPendingSwitch = null;
+        cfgDo(null, () -> {
+            var e = cfgs.apply(id);
+            cfgSay("cobalmoon.cfg.applied", false, e.name());
+        });
+    }
+
     private void drawConfigsPage(GuiCanvas c, int x, int y, int w, int h) {
         var cfgs = CobalmoonClient.configs();
         if (cfgs == null) return;
         int bh = d(34);
-        // where these configs belong, and the two page-wide actions
-        String where = Tr.of("cobalmoon.cfg.where", cfgs.mcVersion(), cfgs.loader());
-        text(c, Glass.ellipsize(c, where, w / 2, fs(12), false), x, y + (bh - fs(12)) / 2, fs(12), false, MUTED);
-        String nNew = Tr.of("cobalmoon.cfg.new"), nPaste = Tr.of("cobalmoon.cfg.paste");
-        int w1 = c.uiWidth(nNew, fs(12), true) + d(30), w2 = c.uiWidth(nPaste, fs(12), true) + d(30);
-        int bx2 = x + w - w2, bx1 = bx2 - d(8) - w1;
+        // the active profile, then the page-wide actions
+        var active = cfgs.find(cfgs.activeId());
+        boolean changes = cfgs.activeHasChanges();
+        String nNew = Tr.of("cobalmoon.cfg.new"), nPaste = Tr.of("cobalmoon.cfg.paste"), nFile = Tr.of("cobalmoon.cfg.import_file");
+        int w1 = c.uiWidth(nNew, fs(12), true) + d(30), w2 = c.uiWidth(nPaste, fs(12), true) + d(30), w3 = c.uiWidth(nFile, fs(12), true) + d(30);
+        int bx3 = x + w - w3, bx2 = bx3 - d(8) - w2, bx1 = bx2 - d(8) - w1;
+        String prevId = cfgs.previousId();
+        var prev = cfgs.find(prevId);
+        int bx0 = bx1, w0 = 0;
+        if (prev != null) {
+            String nBack = Tr.of("cobalmoon.cfg.back", prev.name());
+            w0 = Math.min(c.uiWidth(nBack, fs(12), true) + d(30), d(220));
+            bx0 = bx1 - d(8) - w0;
+            Glass.button(c, bx0, y, w0, bh, Glass.ellipsize(c, nBack, w0 - d(14), fs(12), true), false, hover(bx0, y, w0, bh), true, fs(12));
+            hit(bx0, y, w0, bh, () -> cfgSwitch(cfgs, prevId));
+        }
+        String act = Tr.of("cobalmoon.cfg.active_now", active == null ? "-" : active.name());
+        int leftW = bx0 - x - d(12);
+        int aw = Math.min(c.uiWidth(act, fs(13), true), leftW - (changes ? d(120) : 0));
+        text(c, Glass.ellipsize(c, act, Math.max(d(40), aw), fs(13), true), x, y + (bh - fs(13)) / 2, fs(13), true, TEXT);
+        if (changes) {
+            String u = Tr.of("cobalmoon.cfg.unsaved");
+            int cw = c.uiWidth(u, fs(10), true) + d(18), chH = d(22), cx0 = x + Math.max(d(40), aw) + d(10);
+            if (cx0 + cw < bx0 - d(6)) {
+                RoundRect.fill(c, cx0, y + (bh - chH) / 2, cw, chH, chH / 2, withAlpha(WARN, 0x30));
+                RoundRect.ring(c, cx0, y + (bh - chH) / 2, cw, chH, chH / 2, withAlpha(WARN, 0x90));
+                c.uiText(u, cx0 + d(9), y + (bh - fs(10)) / 2, fs(10), true, WARN);
+            }
+        }
         Glass.button(c, bx1, y, w1, bh, nNew, true, hover(bx1, y, w1, bh), true, fs(12));
         hit(bx1, y, w1, bh, () -> cfgDo(null, () -> {
-            var e = cfgs.create(Tr.of("cobalmoon.cfg.default_name", cfgs.list().size() + 1));
+            var e = cfgs.create(Tr.of("cobalmoon.cfg.default_name", cfgs.custom().size() + 1));
             cfgSelected = e.id();
             cfgSay("cobalmoon.cfg.created", false, e.name());
         }));
@@ -2826,6 +2873,17 @@ public final class ClientMenu {
                 cfgSay("cobalmoon.cfg.bad_code", true, e.getMessage());
             }
         });
+        Glass.button(c, bx3, y, w3, bh, nFile, false, hover(bx3, y, w3, bh), true, fs(12));
+        hit(bx3, y, w3, bh, () -> dev.cobalmoon.core.compat.Platform.pickFile(Tr.of("cobalmoon.cfg.import_file"), "Cobalmoon profile (.json)", "json", path -> {
+            if (path == null) return;
+            try {
+                cfgImport = cfgs.previewFile(java.nio.file.Path.of(path));
+                cfgConfirmDelete = null;
+            } catch (IllegalArgumentException e) {
+                cfgImport = null;
+                cfgSay("cobalmoon.cfg.bad_file", true, e.getMessage());
+            }
+        }));
         y += bh + d(10);
         h -= bh + d(10);
         if (cfgStatus != null && System.currentTimeMillis() - cfgStatusAt < 6000) {
@@ -2839,17 +2897,41 @@ public final class ClientMenu {
         rw = w;
         cy = y - Math.round(off);
         int start = cy;
+        if (cfgPendingSwitch != null) cfgSwitchCard(c, cfgs);
         if (cfgImport != null) cfgImportCard(c, cfgs);
-        var list = cfgs.list();
-        if (list.isEmpty()) {
+        // which profile loads when the game starts
+        List<String> starts = new ArrayList<>();
+        starts.add(dev.cobalmoon.core.configs.Configs.LAST_USED);
+        for (var e : cfgs.list()) starts.add(e.id());
+        String st = cfgs.startupId();
+        var stE = cfgs.find(st);
+        enumRow(c, Tr.of("cobalmoon.cfg.startup"), stE == null ? Tr.of("cobalmoon.cfg.startup_last") : stE.name(), dir -> {
+            int i = Math.max(0, starts.indexOf(st));
+            String next = starts.get(Math.floorMod(i + dir, starts.size()));
+            cfgDo(null, () -> cfgs.setStartup(next));
+        });
+        String activeId = cfgs.activeId();
+        // favourites first in each group
+        java.util.function.Function<List<dev.cobalmoon.core.configs.Configs.Entry>, List<dev.cobalmoon.core.configs.Configs.Entry>> favFirst = l -> {
+            List<dev.cobalmoon.core.configs.Configs.Entry> out = new ArrayList<>();
+            for (var e : l) if (cfgs.isFavorite(e.id())) out.add(e);
+            for (var e : l) if (!cfgs.isFavorite(e.id())) out.add(e);
+            return out;
+        };
+        section(c, Tr.of("cobalmoon.cfg.section_builtin"));
+        for (var e : favFirst.apply(cfgs.builtins())) cfgCard(c, cfgs, e, e.id().equals(activeId), changes);
+        section(c, Tr.of("cobalmoon.cfg.section_custom"));
+        var own = cfgs.custom();
+        if (own.isEmpty()) {
             for (String l : Glass.wrap(c, Tr.of("cobalmoon.cfg.empty"), rw, fs(13), false, 4)) {
                 text(c, l, rx, cy, fs(13), false, MUTED);
                 cy += fs(13) + d(5);
             }
+            cy += d(6);
         }
-        String active = cfgs.activeId();
-        boolean changes = cfgs.activeHasChanges();
-        for (var e : list) cfgCard(c, cfgs, e, e.id().equals(active), changes);
+        for (var e : favFirst.apply(own)) cfgCard(c, cfgs, e, e.id().equals(activeId), changes);
+        section(c, Tr.of("cobalmoon.cfg.section_auto"));
+        serverRules(c, cfgs);
         cy += d(6);
         endScroll(c, "configs", cy - start, y, h, x + w + d(2));
     }
@@ -2857,29 +2939,34 @@ public final class ClientMenu {
     private void cfgCard(GuiCanvas c, dev.cobalmoon.core.configs.Configs cfgs, dev.cobalmoon.core.configs.Configs.Entry e,
                          boolean active, boolean changes) {
         boolean sel = e.id().equals(cfgSelected);
-        int pad = d(14), lineH = fs(15) + d(6) + fs(11);
-        int actionsH = sel ? d(34) + d(10) : 0;
-        int confirmH = sel && e.id().equals(cfgConfirmDelete) ? d(34) + fs(12) + d(14) : 0;
+        boolean builtin = e.builtin();
+        int pad = d(14), lineH = fs(15) + d(6) + fs(11), ah = d(34), g = d(6);
+        int actionsH = sel ? (ah + d(10)) * 2 : 0;
+        boolean confirmDel = sel && e.id().equals(cfgConfirmDelete), confirmReset = sel && e.id().equals(cfgConfirmReset);
+        int confirmH = confirmDel || confirmReset ? ah + fs(12) * 2 + d(20) : 0;
         int h = pad * 2 + lineH + actionsH + confirmH;
         boolean hov = hover(rx, cy, rw, h);
         if (!measuring) {
             RoundRect.fill(c, rx, cy, rw, h, d(12), sel ? 0x332D55E0 : hov ? 0x1EA9C1FF : 0x12A9C1FF);
             RoundRect.ring(c, rx, cy, rw, h, d(12), active ? withAlpha(OK, 0xA0) : sel ? BORDER_STRONG : BORDER);
         }
-        if (!sel) hit(rx, cy, rw, h, () -> { cfgSelected = e.id(); cfgConfirmDelete = null; });
+        if (!sel) hit(rx, cy, rw, h, () -> { cfgSelected = e.id(); cfgConfirmDelete = null; cfgConfirmReset = null; });
         int x = rx + pad, y = cy + pad;
-        // chips on the right: active, unsaved changes, other version
+        // chips on the right: active, unsaved changes, favourite, loads at start, other version
         int chipX = rx + rw - pad;
         List<String[]> chips = new ArrayList<>();
         if (active) chips.add(new String[]{Tr.of("cobalmoon.cfg.active"), "ok"});
         if (active && changes) chips.add(new String[]{Tr.of("cobalmoon.cfg.unsaved"), "warn"});
-        if (!e.mc().equals(cfgs.mcVersion()) || !e.loader().equalsIgnoreCase(cfgs.loader())) chips.add(new String[]{Tr.of("cobalmoon.cfg.other_version"), "warn"});
+        if (cfgs.isFavorite(e.id())) chips.add(new String[]{Tr.of("cobalmoon.cfg.favorite_chip"), "sky"});
+        if (e.id().equals(cfgs.startupId())) chips.add(new String[]{Tr.of("cobalmoon.cfg.startup_chip"), "sky"});
+        if (e.stored() && (!e.mc().equals(cfgs.mcVersion()) || !e.loader().equalsIgnoreCase(cfgs.loader()))) chips.add(new String[]{Tr.of("cobalmoon.cfg.other_version"), "warn"});
         int chH = d(22);
         for (String[] ch : chips) {
             int cw = c.uiWidth(ch[0], fs(10), true) + d(18);
+            if (chipX - cw < x + d(80)) break;
             chipX -= cw;
             if (!measuring) {
-                int col = ch[1].equals("ok") ? OK : WARN;
+                int col = ch[1].equals("ok") ? OK : ch[1].equals("sky") ? SKY : WARN;
                 RoundRect.fill(c, chipX, y, cw, chH, chH / 2, withAlpha(col, 0x30));
                 RoundRect.ring(c, chipX, y, cw, chH, chH / 2, withAlpha(col, 0x90));
                 c.uiText(ch[0], chipX + d(9), y + (chH - fs(10)) / 2, fs(10), true, col);
@@ -2899,51 +2986,216 @@ public final class ClientMenu {
         } else {
             text(c, Glass.ellipsize(c, e.name(), nameW, fs(15), true), x, y, fs(15), true, TEXT);
         }
-        String meta = Tr.of("cobalmoon.cfg.saved", dev.cobalmoon.core.configs.Configs.date(e.saved(), Locale.getDefault()))
-                + "  ·  " + Tr.of("cobalmoon.cfg.version", e.mc(), e.loader())
-                + "  ·  " + Tr.of("cobalmoon.cfg.modules", e.modules().size());
+        String meta;
+        var tpl = dev.cobalmoon.core.configs.ProfileTemplates.ofProfile(e.id());
+        if (e.isDefault()) {
+            meta = Tr.of("cobalmoon.cfg.default_meta");
+        } else if (tpl != null && !e.stored()) {
+            List<String> names = new ArrayList<>();
+            for (String m : tpl.modules()) names.add(Tr.of("cobalmoon.module." + m));
+            meta = Tr.of("cobalmoon.cfg.template_meta", String.join(", ", names));
+        } else {
+            meta = Tr.of("cobalmoon.cfg.saved", dev.cobalmoon.core.configs.Configs.date(e.saved(), Locale.getDefault()))
+                    + "  ·  " + Tr.of("cobalmoon.cfg.version", e.mc(), e.loader());
+            if (tpl != null) meta += "  ·  " + Tr.of("cobalmoon.cfg.own_copy");
+        }
         text(c, Glass.ellipsize(c, meta, rw - pad * 2, fs(11), false), x, y + fs(15) + d(6), fs(11), false, FAINT);
         if (sel) {
-            int ay = y + lineH + d(10), ah = d(34), g = d(6);
-            String[] labels = {Tr.of("cobalmoon.cfg.apply"), Tr.of("cobalmoon.cfg.save"), Tr.of("cobalmoon.cfg.rename"),
-                    Tr.of("cobalmoon.cfg.duplicate"), Tr.of("cobalmoon.cfg.export"), Tr.of("cobalmoon.cfg.delete")};
-            int bw = (rw - pad * 2 - g * (labels.length - 1)) / labels.length;
-            for (int i = 0; i < labels.length; i++) {
+            int ay = y + lineH + d(10);
+            boolean fav = cfgs.isFavorite(e.id());
+            // first row: use it, keep it
+            List<String> l1 = new ArrayList<>(List.of(Tr.of(active ? "cobalmoon.cfg.reapply" : "cobalmoon.cfg.apply")));
+            List<Runnable> a1 = new ArrayList<>();
+            a1.add(() -> cfgSwitch(cfgs, e.id()));
+            if (active) {
+                l1.add(Tr.of("cobalmoon.cfg.save"));
+                a1.add(() -> cfgDo(null, () -> { cfgs.saveCurrent(e.id()); cfgSay("cobalmoon.cfg.saved_now", false, e.name()); }));
+            }
+            l1.add(Tr.of("cobalmoon.cfg.rename"));
+            a1.add(null); // the name field
+            l1.add(Tr.of("cobalmoon.cfg.duplicate"));
+            a1.add(() -> cfgDo(null, () -> { var copy = cfgs.duplicate(e.id(), Tr.of("cobalmoon.cfg.copy")); cfgSelected = copy.id(); cfgSay("cobalmoon.cfg.duplicated", false, copy.name()); }));
+            l1.add(Tr.of(fav ? "cobalmoon.cfg.unfavorite" : "cobalmoon.cfg.favorite"));
+            a1.add(() -> cfgDo(null, () -> cfgs.toggleFavorite(e.id())));
+            int bw = (rw - pad * 2 - g * (l1.size() - 1)) / l1.size();
+            for (int i = 0; i < l1.size(); i++) {
                 int bx = x + i * (bw + g);
-                boolean primary = i == 0;
-                if (!measuring) Glass.button(c, bx, ay, bw, ah, Glass.ellipsize(c, labels[i], bw - d(8), fs(11), true), primary, hover(bx, ay, bw, ah), true, fs(11));
+                if (!measuring) Glass.button(c, bx, ay, bw, ah, Glass.ellipsize(c, l1.get(i), bw - d(8), fs(11), true), i == 0, hover(bx, ay, bw, ah), true, fs(11));
+                if (a1.get(i) != null) hit(bx, ay, bw, ah, a1.get(i));
+                else cfgNameField(bx, ay, bw, ah, key, e.name(), name -> cfgDo(null, () -> { cfgs.rename(e.id(), name); cfgSay("cobalmoon.cfg.renamed", false, name); }));
+            }
+            // second row: reset, share, delete
+            ay += ah + d(10);
+            boolean canReset = cfgs.canReset(e.id());
+            String[] l2 = {Tr.of("cobalmoon.cfg.reset"), Tr.of("cobalmoon.cfg.export"), Tr.of("cobalmoon.cfg.export_file"),
+                    Tr.of(builtin ? "cobalmoon.cfg.protected" : "cobalmoon.cfg.delete")};
+            boolean[] enabled = {canReset, true, true, !builtin};
+            int bw2 = (rw - pad * 2 - g * (l2.length - 1)) / l2.length;
+            for (int i = 0; i < l2.length; i++) {
+                int bx = x + i * (bw2 + g);
+                if (!measuring) {
+                    if (enabled[i]) {
+                        Glass.button(c, bx, ay, bw2, ah, Glass.ellipsize(c, l2[i], bw2 - d(8), fs(11), true), false, hover(bx, ay, bw2, ah), true, fs(11));
+                    } else {
+                        RoundRect.fill(c, bx, ay, bw2, ah, d(8), 0x10FFFFFF);
+                        RoundRect.ring(c, bx, ay, bw2, ah, d(8), BORDER);
+                        String lb = Glass.ellipsize(c, l2[i], bw2 - d(8), fs(11), true);
+                        c.uiText(lb, bx + (bw2 - c.uiWidth(lb, fs(11), true)) / 2, ay + (ah - fs(11)) / 2, fs(11), true, FAINT);
+                    }
+                }
+                if (!enabled[i]) continue;
                 int idx = i;
-                hit(bx, ay, bw, ah, () -> {
+                hit(bx, ay, bw2, ah, () -> {
                     switch (idx) {
-                        case 0 -> cfgDo(null, () -> { cfgs.apply(e.id()); cfgSay("cobalmoon.cfg.applied", false, e.name()); });
-                        case 1 -> cfgDo(null, () -> { cfgs.saveCurrent(e.id()); cfgSay("cobalmoon.cfg.saved_now", false, e.name()); });
-                        case 2 -> { }
-                        case 3 -> cfgDo(null, () -> { var copy = cfgs.duplicate(e.id(), Tr.of("cobalmoon.cfg.copy")); cfgSelected = copy.id(); cfgSay("cobalmoon.cfg.duplicated", false, copy.name()); });
-                        case 4 -> cfgDo(null, () -> { Minecraft.getInstance().keyboardHandler.setClipboard(cfgs.export(e.id())); cfgSay("cobalmoon.cfg.exported", false, e.name()); });
-                        case 5 -> cfgConfirmDelete = e.id();
+                        case 0 -> { cfgConfirmReset = e.id(); cfgConfirmDelete = null; }
+                        case 1 -> cfgDo(null, () -> { Minecraft.getInstance().keyboardHandler.setClipboard(cfgs.export(e.id())); cfgSay("cobalmoon.cfg.exported", false, e.name()); });
+                        case 2 -> cfgDo(null, () -> {
+                            var f = cfgs.exportFile(e.id());
+                            cfgSay("cobalmoon.cfg.exported_file", false, f.getFileName().toString());
+                            dev.cobalmoon.core.compat.Platform.openFolder(f.getParent());
+                        });
+                        case 3 -> { cfgConfirmDelete = e.id(); cfgConfirmReset = null; }
                         default -> { }
                     }
                 });
-                if (i == 2) {
-                    cfgNameField(bx, ay, bw, ah, key, e.name(), name -> cfgDo(null, () -> { cfgs.rename(e.id(), name); cfgSay("cobalmoon.cfg.renamed", false, name); }));
-                }
             }
-            if (e.id().equals(cfgConfirmDelete)) {
+            if (confirmDel || confirmReset) {
                 int qy = ay + ah + d(10);
-                text(c, Glass.ellipsize(c, Tr.of("cobalmoon.cfg.confirm_delete", e.name()), rw - pad * 2, fs(12), false), x, qy, fs(12), false, WARN);
-                int by = qy + fs(12) + d(8), half = (rw - pad * 2 - g) / 2;
+                String q = confirmDel ? Tr.of("cobalmoon.cfg.confirm_delete", e.name()) : Tr.of("cobalmoon.cfg.confirm_reset", e.name());
+                int ly = qy;
+                for (String l : Glass.wrap(c, q, rw - pad * 2, fs(12), false, 2)) {
+                    text(c, l, x, ly, fs(12), false, WARN);
+                    ly += fs(12) + d(4);
+                }
+                int by = qy + fs(12) * 2 + d(10), half = (rw - pad * 2 - g) / 2;
+                String yes = Tr.of(confirmDel ? "cobalmoon.cfg.delete_yes" : "cobalmoon.cfg.reset_yes");
                 if (!measuring) {
-                    Glass.button(c, x, by, half, ah, Tr.of("cobalmoon.cfg.delete_yes"), false, hover(x, by, half, ah), true, fs(12));
+                    Glass.button(c, x, by, half, ah, yes, false, hover(x, by, half, ah), true, fs(12));
                     Glass.button(c, x + half + g, by, half, ah, Tr.of("cobalmoon.cfg.cancel"), true, hover(x + half + g, by, half, ah), true, fs(12));
                 }
-                hit(x, by, half, ah, () -> cfgDo(null, () -> { cfgs.delete(e.id()); cfgConfirmDelete = null; cfgSelected = null; cfgSay("cobalmoon.cfg.deleted", false, e.name()); soundPositive = false; }));
-                hit(x + half + g, by, half, ah, () -> cfgConfirmDelete = null);
+                if (confirmDel) {
+                    hit(x, by, half, ah, () -> cfgDo(null, () -> { cfgs.delete(e.id()); cfgConfirmDelete = null; cfgSelected = null; cfgSay("cobalmoon.cfg.deleted", false, e.name()); soundPositive = false; }));
+                } else {
+                    hit(x, by, half, ah, () -> cfgDo(null, () -> { cfgs.reset(e.id()); cfgConfirmReset = null; cfgSay("cobalmoon.cfg.reset_done", false, e.name()); soundPositive = false; }));
+                }
+                hit(x + half + g, by, half, ah, () -> { cfgConfirmDelete = null; cfgConfirmReset = null; });
             }
         }
         cy += h + d(8);
     }
 
-    /** What a pasted code would do, before anything changes: then save it as a new config, or cancel. */
+    /** Switching with unsaved changes: save them first, drop them, or stay. */
+    private void cfgSwitchCard(GuiCanvas c, dev.cobalmoon.core.configs.Configs cfgs) {
+        var target = cfgs.find(cfgPendingSwitch);
+        var active = cfgs.find(cfgs.activeId());
+        if (target == null || active == null) {
+            cfgPendingSwitch = null;
+            return;
+        }
+        boolean same = target.id().equals(active.id());
+        int pad = d(14), ah = d(34), g = d(6);
+        List<String> lines = Glass.wrap(c, Tr.of(same ? "cobalmoon.cfg.switch_revert" : "cobalmoon.cfg.switch_body", active.name(), target.name()),
+                rw - pad * 2, fs(12), false, 4);
+        int h = pad * 2 + fs(15) + d(10) + lines.size() * (fs(12) + d(5)) + d(10) + ah;
+        if (!measuring) {
+            RoundRect.fill(c, rx, cy, rw, h, d(12), withAlpha(WARN, 0x18));
+            RoundRect.ring(c, rx, cy, rw, h, d(12), withAlpha(WARN, 0xA0));
+        }
+        int x = rx + pad, y = cy + pad;
+        text(c, Glass.ellipsize(c, Tr.of("cobalmoon.cfg.switch_title", active.name()), rw - pad * 2, fs(15), true), x, y, fs(15), true, TEXT);
+        y += fs(15) + d(10);
+        for (String l : lines) {
+            text(c, l, x, y, fs(12), false, MUTED);
+            y += fs(12) + d(5);
+        }
+        y += d(10);
+        String[] labels = same ? new String[]{Tr.of("cobalmoon.cfg.switch_discard_only"), Tr.of("cobalmoon.cfg.cancel")}
+                : new String[]{Tr.of("cobalmoon.cfg.switch_save"), Tr.of("cobalmoon.cfg.switch_discard"), Tr.of("cobalmoon.cfg.cancel")};
+        int bw = (rw - pad * 2 - g * (labels.length - 1)) / labels.length;
+        for (int i = 0; i < labels.length; i++) {
+            int bx = x + i * (bw + g);
+            if (!measuring) Glass.button(c, bx, y, bw, ah, Glass.ellipsize(c, labels[i], bw - d(8), fs(12), true), i == 0 && !same, hover(bx, y, bw, ah), true, fs(12));
+        }
+        String to = target.id();
+        if (same) {
+            hit(x, y, bw, ah, () -> cfgApplyNow(cfgs, to));
+            hit(x + bw + g, y, bw, ah, () -> cfgPendingSwitch = null);
+        } else {
+            hit(x, y, bw, ah, () -> cfgDo(null, () -> { cfgs.saveCurrent(active.id()); cfgApplyNow(cfgs, to); }));
+            hit(x + bw + g, y, bw, ah, () -> cfgApplyNow(cfgs, to));
+            hit(x + 2 * (bw + g), y, bw, ah, () -> cfgPendingSwitch = null);
+        }
+        cy += h + d(10);
+    }
+
+    /** Automatic switching by server address: off by default; your own rules, edited here. */
+    private void serverRules(GuiCanvas c, dev.cobalmoon.core.configs.Configs cfgs) {
+        var sp = modules.get("server_profiles").orElse(null);
+        if (!(sp instanceof dev.cobalmoon.core.modules.ServerProfilesModule prof)) return;
+        infoRow(c, Tr.of("cobalmoon.cfg.auto_info"), MUTED);
+        settingRow(c, prof.autoSwitch(), prof);
+        if (!prof.autoSwitch().get()) return;
+        settingRow(c, prof.multipleMatches(), prof);
+        settingRow(c, prof.restoreOnLeave(), prof);
+        var rules = prof.rules();
+        List<String> ids = new ArrayList<>();
+        for (var e : cfgs.list()) ids.add(e.id());
+        if (rules.isEmpty()) infoRow(c, Tr.of("cobalmoon.cfg.rules_empty"), FAINT);
+        int rh = d(34), g = d(6);
+        for (int i = 0; i < rules.size(); i++) {
+            var r = rules.get(i);
+            int idx = i;
+            cy += d(4);
+            int delW = c.uiWidth(Tr.of("cobalmoon.cfg.rule_delete"), fs(11), true) + d(24);
+            int profW = Math.min(d(220), (rw - delW - g * 2) / 2);
+            int patW = rw - delW - profW - g * 2;
+            // the address pattern (click to edit)
+            String key = "rule.pattern." + i;
+            boolean editing = key.equals(numKey);
+            if (!measuring) {
+                RoundRect.fill(c, rx, cy, patW, rh, d(8), FIELD);
+                RoundRect.ring(c, rx, cy, patW, rh, d(8), editing ? COBALT_SOFT : hover(rx, cy, patW, rh) ? BORDER_STRONG : BORDER);
+            }
+            String shown = editing ? numBuf + ((System.currentTimeMillis() / 530) % 2 == 0 ? "|" : "") : r.pattern();
+            boolean hint = !editing && shown.isEmpty();
+            text(c, Glass.ellipsize(c, hint ? Tr.of("cobalmoon.cfg.rule_hint") : shown, patW - d(20), fs(12), false), rx + d(10),
+                    cy + (rh - fs(12)) / 2, fs(12), false, hint ? FAINT : TEXT);
+            cfgNameField(rx, cy, patW, rh, key, r.pattern(), v -> prof.setRule(idx, new dev.cobalmoon.core.modules.ServerProfilesModule.Rule(v, r.profile())));
+            // its profile (‹ ›)
+            int px = rx + patW + g;
+            var pe = cfgs.find(r.profile());
+            String pn = pe == null ? Tr.of("cobalmoon.cfg.rule_missing") : pe.name();
+            boolean lh = hover(px, cy, profW / 2, rh), rhv = hover(px + profW / 2, cy, profW - profW / 2, rh);
+            if (!measuring) {
+                RoundRect.fill(c, px, cy, profW, rh, d(8), FIELD);
+                RoundRect.ring(c, px, cy, profW, rh, d(8), lh || rhv ? BORDER_STRONG : BORDER);
+                int a = fs(14);
+                c.uiText("‹", px + d(10), cy + (rh - a) / 2 - d(1), a, true, lh ? SKY : MUTED);
+                int arw = c.uiWidth("›", a, true);
+                c.uiText("›", px + profW - d(10) - arw, cy + (rh - a) / 2 - d(1), a, true, rhv ? SKY : MUTED);
+                String v = Glass.ellipsize(c, pn, profW - d(48), fs(12), true);
+                c.uiText(v, px + (profW - c.uiWidth(v, fs(12), true)) / 2, cy + (rh - fs(12)) / 2, fs(12), true, pe == null ? WARN : TEXT);
+            }
+            java.util.function.IntConsumer cycle = dir -> {
+                int at = Math.max(0, ids.indexOf(r.profile()));
+                prof.setRule(idx, new dev.cobalmoon.core.modules.ServerProfilesModule.Rule(r.pattern(), ids.get(Math.floorMod(at + dir, ids.size()))));
+            };
+            hit(px, cy, profW / 2, rh, () -> cycle.accept(-1));
+            hit(px + profW / 2, cy, profW - profW / 2, rh, () -> cycle.accept(1));
+            int dx = px + profW + g;
+            if (!measuring) Glass.button(c, dx, cy, delW, rh, Tr.of("cobalmoon.cfg.rule_delete"), false, hover(dx, cy, delW, rh), true, fs(11));
+            hit(dx, cy, delW, rh, () -> { prof.removeRule(idx); soundPositive = false; });
+            cy += rh + d(4);
+        }
+        String host = prof.currentHost();
+        buttonPair(c, Tr.of("cobalmoon.cfg.add_rule"), false, () -> prof.addRule("", cfgs.activeId()),
+                host == null ? Tr.of("cobalmoon.cfg.add_current_none") : Tr.of("cobalmoon.cfg.add_current", host), false, () -> {
+                    if (host == null) cfgSay("cobalmoon.profiles.no_server", true);
+                    else prof.addRule(host, cfgs.activeId());
+                });
+    }
+
+    /** What a pasted code or a chosen file would do, before anything changes: then save it as a new profile, or cancel. */
     private void cfgImportCard(GuiCanvas c, dev.cobalmoon.core.configs.Configs cfgs) {
         var p = cfgImport;
         int pad = d(14);

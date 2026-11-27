@@ -52,6 +52,9 @@ public final class PvpItems extends Module {
         final String items;
 
         Kit(String items) { this.items = items; }
+
+        /** The item list this kind counts (what the "items" setting holds when it is chosen). */
+        public String items() { return items; }
     }
 
     public enum Bar { BAR, FILL, NONE }

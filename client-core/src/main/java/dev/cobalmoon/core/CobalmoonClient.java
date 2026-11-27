@@ -58,6 +58,7 @@ public final class CobalmoonClient implements ClientModInitializer {
     private static CrosshairModule crosshair;
     private static final Set<String> reportedHudErrors = ConcurrentHashMap.newKeySet();
     private static int ticks;
+    private static boolean startupProfileDone;
 
     @Override
     public void onInitializeClient() {
@@ -139,7 +140,7 @@ public final class CobalmoonClient implements ClientModInitializer {
                 "Fabric", () -> {
                     var mc = net.minecraft.client.Minecraft.getInstance();
                     return mc.getUser() == null ? "" : mc.getUser().getName();
-                });
+                }, profileUi(), dev.cobalmoon.core.ui.Tr::of);
         modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.TimeOfDay());
         modules.register(new dev.cobalmoon.core.modules.AtmosphereModules.Weather());
         modules.register(new dev.cobalmoon.core.atmosphere.Atmosphere());
@@ -202,7 +203,7 @@ public final class CobalmoonClient implements ClientModInitializer {
         modules.register(new dev.cobalmoon.core.modules.TrainingModule());
         // Other
         modules.register(new SafeServerModule(() -> modules, () -> combat.server(), store.root()));
-        modules.register(new dev.cobalmoon.core.modules.ServerProfilesModule(() -> modules, () -> combat.server(), store.root()));
+        var serverProfiles = modules.register(new dev.cobalmoon.core.modules.ServerProfilesModule(() -> modules, () -> combat.server(), store.root()));
         // Community scripts (config/cobalmoon/scripts); each one is isolated so a broken script cannot stop the others.
         for (var script : dev.cobalmoon.core.script.ScriptLoader.load(store.root())) {
             try {
@@ -211,6 +212,10 @@ public final class CobalmoonClient implements ClientModInitializer {
                 LOG.warn("Could not register script {}: {}", script.id(), e.getMessage());
             }
         }
+        // Profiles: every module is registered now, so Default can be made from the current settings the first time,
+        // and the old per-server snapshots become profiles with an address rule.
+        configs.init();
+        serverProfiles.migrateLegacy(configs);
 
         KeyMapping zoomKey = Platform.registerKey("key.cobalmoon.zoom", com.mojang.blaze3d.platform.InputConstants.KEY_C);
         zoom.bindKey(zoomKey);
@@ -287,6 +292,15 @@ public final class CobalmoonClient implements ClientModInitializer {
             while (editorKey.consumeClick()) {
                 if (!Platform.isScreenOpen()) openEditor();
             }
+            if (!startupProfileDone) {
+                startupProfileDone = true; // once the game is running, so applying settings can reach it safely
+                try {
+                    String id = configs.applyStartup();
+                    if (id != null) LOG.info("Loaded start-up profile {}", id);
+                } catch (IOException | RuntimeException e) {
+                    LOG.warn("Could not load the start-up profile", e);
+                }
+            }
             if (++ticks % 20 == 0) flushConfig();
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> flushConfig());
@@ -328,6 +342,38 @@ public final class CobalmoonClient implements ClientModInitializer {
             LOG.warn("Could not record the key repair; it will run again next start", e);
         }
         LOG.info("Reset Cobalmoon key bindings to their defaults (1.0.0 saved GLFW codes on an SDL version)");
+    }
+
+    /** What a profile carries besides modules: the menu preferences and the theme. */
+    private static dev.cobalmoon.core.configs.Configs.UiState profileUi() {
+        return new dev.cobalmoon.core.configs.Configs.UiState() {
+            @Override
+            public java.util.Map<String, Object> snapshot() {
+                java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                m.put("client", settings.profileState());
+                m.put("theme", dev.cobalmoon.core.ui.Theme.toJson());
+                return m;
+            }
+
+            @Override
+            public void apply(java.util.Map<?, ?> state) {
+                if (state.get("client") instanceof java.util.Map<?, ?> c) settings.applyProfileState(c);
+                if (state.get("theme") instanceof java.util.Map<?, ?> th) {
+                    dev.cobalmoon.core.ui.Theme.reset();
+                    dev.cobalmoon.core.ui.Theme.apply(th);
+                }
+            }
+
+            @Override
+            public java.util.Map<String, Object> defaults() {
+                java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                m.put("client", settings.profileDefaults());
+                java.util.Map<String, Object> theme = new java.util.LinkedHashMap<>();
+                dev.cobalmoon.api.theme.DefaultTokens.COLORS.forEach((k, v) -> theme.put(k, dev.cobalmoon.api.setting.ColorSetting.toHex(v)));
+                m.put("theme", theme);
+                return m;
+            }
+        };
     }
 
     private static void reportHudError(HudElement e, Throwable t) {

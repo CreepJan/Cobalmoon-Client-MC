@@ -66,13 +66,15 @@ class ConfigsTest {
         c.rename(e.id(), "  Main\u0007 config  ");
         assertEquals("Main config", c.find(e.id()).name(), "names are cleaned");
         var copy = c.duplicate(e.id(), "(copy)");
-        assertEquals(2, c.list().size());
+        assertEquals(2, c.custom().size());
         a.size.set(9.0);
         c.delete(copy.id());
-        assertEquals(1, c.list().size());
-        assertEquals(9.0, a.size.get(), "deleting a config leaves the live settings alone");
+        assertEquals(1, c.custom().size());
+        assertEquals(9.0, a.size.get(), "deleting a profile leaves the live settings alone");
         c.delete(e.id());
-        assertNull(c.activeId(), "deleting the active config just clears the active mark");
+        assertEquals(Configs.DEFAULT_ID, c.activeId(), "deleting the active profile falls back to Default");
+        assertEquals(9.0, a.size.get());
+        assertTrue(c.hasChangesNow(), "the live settings now show as unsaved changes over Default");
     }
 
     @Test
@@ -107,7 +109,7 @@ class ConfigsTest {
         assertEquals(1, p.defaultedSettings(), "a.flag is not in the code");
         assertTrue(a.flag.get(), "previewing changes nothing");
         var imported = c.importAsNew(p);
-        assertNull(c.activeId(), "importing does not make it active");
+        assertEquals(Configs.DEFAULT_ID, c.activeId(), "importing does not make it active");
         c.apply(imported.id());
         assertEquals(6.0, a.size.get());
         assertFalse(a.flag.get(), "missing settings take their default");
