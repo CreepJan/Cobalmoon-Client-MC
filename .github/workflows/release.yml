@@ -66,6 +66,7 @@ jobs:
             The launcher downloads Minecraft from Mojang's official servers; the game is not redistributed here.
             Contact: cobalmoon.client@gmail.com
           releaseDraft: true
+          prerelease: true
 
   checksums:
     needs: installers

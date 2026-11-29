@@ -155,4 +155,6 @@ java {
 
 jar {
     from(rootProject.file('LICENSE')) { rename { 'LICENSE_cobalmoon' } }
+    // JLayer (bundled) is used under the LGPL-3.0; see THIRD_PARTY_NOTICES_cobalmoon.txt
+    from(rootProject.file('api/LICENSE')) { rename { 'LICENSE_LGPL-3.0' } }
 }
