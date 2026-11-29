@@ -185,10 +185,25 @@ public final class Platform {
             if (m == null) return;
             var cam = ctx.levelState().cameraRenderState.pos;
             boolean fp = firstPerson();
-            var type = m.translucent() ? net.minecraft.client.renderer.rendertype.RenderTypes.linesTranslucent()
-                    : net.minecraft.client.renderer.rendertype.RenderTypes.lines();
-            ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), type, (p, vc) -> m.draw(p, vc, cam, fp));
+            if (m.drawsFill()) {
+                ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads(),
+                        (p, vc) -> m.drawFills(p, vc, cam, fp));
+            }
+            if (m.drawsLines()) {
+                var type = m.translucent() ? net.minecraft.client.renderer.rendertype.RenderTypes.linesTranslucent()
+                        : net.minecraft.client.renderer.rendertype.RenderTypes.lines();
+                ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), type, (p, vc) -> m.drawLines(p, vc, cam, fp));
+            }
         });
+    }
+
+    /** The camera's forward and up directions (unit vectors) into {@code out}[0..5]. */
+    public static void cameraAxes(double[] out) {
+        var c = mainCamera();
+        var f = c.forwardVector();
+        var u = c.upVector();
+        out[0] = f.x(); out[1] = f.y(); out[2] = f.z();
+        out[3] = u.x(); out[4] = u.y(); out[5] = u.z();
     }
 
     /** Damage Numbers: hands over this frame's camera (position, view rotation, projection) to place the numbers. */

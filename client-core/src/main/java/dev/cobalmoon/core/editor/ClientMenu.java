@@ -5124,8 +5124,14 @@ public final class ClientMenu {
         int bh = d(170);
         if (!measuring) hitboxPreview(c, rx, cy, rw, bh, hb);
         cy += bh + d(10);
-        section(c, Tr.of("cobalmoon.ring.colour_title"));
-        paletteRow(c, hb.colorSetting(), "hitbox.hex");
+        if (hb.drawsOutline()) {
+            section(c, Tr.of("cobalmoon.ring.colour_title"));
+            paletteRow(c, hb.colorSetting(), "hitbox.hex");
+        }
+        if (hb.drawsFill()) {
+            section(c, Tr.of("cobalmoon.hitbox.fill_color"));
+            paletteRow(c, hb.fillColorSetting(), "hitbox.fill.hex");
+        }
     }
 
     private void hitboxPreview(GuiCanvas c, int x, int y, int w, int h, dev.cobalmoon.core.modules.Hitbox hb) {
@@ -5148,10 +5154,18 @@ public final class ClientMenu {
             lo[i] = new float[]{cx + bx, feet + bz * squash};
             hi[i] = new float[]{cx + bx, feet - bodyH + bz * squash};
         }
+        if (hb.drawsFill()) { // the see-through sides
+            int fill = hb.fillArgb(0, System.nanoTime());
+            if (!on) fill = (fill & 0x00FFFFFF) | (((fill >>> 24) / 3) << 24);
+            for (int i = 0; i < 4; i++) {
+                int j = (i + 1) % 4;
+                polyFill(c, new float[][]{lo[i], lo[j], hi[j], hi[i]}, fill);
+            }
+        }
         int argb = hb.argb(0, System.nanoTime());
         if (!on) argb = (argb & 0x00FFFFFF) | (((argb >>> 24) / 3) << 24);
         float t = Math.max(1f, hb.thickness() * gs * 0.5f);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; hb.drawsOutline() && i < 4; i++) {
             int j = (i + 1) % 4;
             line(c, lo[i][0], lo[i][1], lo[j][0], lo[j][1], t, argb);
             line(c, hi[i][0], hi[i][1], hi[j][0], hi[j][1], t, argb);

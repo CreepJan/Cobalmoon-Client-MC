@@ -820,6 +820,52 @@ public final class CobalmoonClientGameTest implements FabricClientGameTest {
             check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn()) == playersOnly,
                     "players only: no box for the villager (nor yourself in first person)");
             ctx.runOnClient(mc -> module("hitbox").setting("targets").fromJson("BOTH"));
+            // the "legit ESP" options: a see-through fill with the outline, mobs in their own colour, fading with distance
+            ctx.runOnClient(mc -> {
+                module("hitbox").setting("rainbow").fromJson(false);
+                module("hitbox").setting("opacity").fromJson(1.0);
+                module("hitbox").setting("style").fromJson("BOTH");
+                module("hitbox").setting("separate_mobs").fromJson(true);
+                module("hitbox").setting("fade").fromJson(true);
+            });
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("cobalmoon-hitbox-filled");
+            // a line to the villager in view (from the bottom of the screen); none when it is behind you
+            ctx.runOnClient(mc -> {
+                module("hitbox").setting("tracers").fromJson(true);
+                module("hitbox").setting("tracer_origin").fromJson("BOTTOM");
+            });
+            ctx.waitTicks(3);
+            long linesBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.tracersDrawn());
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.tracersDrawn()) > linesBefore, "a line goes to the villager you see");
+            ctx.takeScreenshot("cobalmoon-hitbox-lines");
+            float yawBefore = ctx.computeOnClient(mc -> mc.player.getYRot());
+            ctx.runOnClient(mc -> mc.player.setYRot(yawBefore + 180f));
+            ctx.waitTicks(3);
+            long behindBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.tracersDrawn());
+            ctx.waitTicks(5);
+            check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.tracersDrawn()) == behindBefore, "behind you: no line");
+            ctx.runOnClient(mc -> {
+                mc.player.setYRot(yawBefore);
+                module("hitbox").setting("tracers").fromJson(false);
+            });
+            // closer than the villager: nothing is drawn for it
+            ctx.runOnClient(mc -> module("hitbox").setting("max_distance").fromJson(8.0));
+            double villagerAt = ctx.computeOnClient(mc -> mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
+                    mc.player.getBoundingBox().inflate(64), e -> net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().equals("villager")).stream().mapToDouble(v -> v.distanceTo(mc.player)).min().orElse(0));
+            if (villagerAt > 8.5) {
+                ctx.waitTicks(3);
+                long farBefore = ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn());
+                ctx.waitTicks(5);
+                check(ctx.computeOnClient(mc -> dev.cobalmoon.core.modules.Hitbox.drawn()) == farBefore, "beyond the maximum distance: nothing drawn");
+            }
+            ctx.runOnClient(mc -> {
+                module("hitbox").setting("max_distance").fromJson(64.0);
+                module("hitbox").setting("style").fromJson("OUTLINE");
+                module("hitbox").setting("separate_mobs").fromJson(false);
+                module("hitbox").setting("fade").fromJson(false);
+            });
             ctx.getInput().pressKey(RIGHT_SHIFT);
             ctx.waitFor(mc -> Platform.currentEditor() != null);
             ctx.runOnClient(mc -> {

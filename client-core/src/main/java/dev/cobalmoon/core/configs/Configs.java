@@ -108,6 +108,8 @@ public final class Configs {
     private final UiState ui;
     private final Function<String, String> tr;
     private List<Entry> stored;
+    private List<Entry> builtinCache;
+    private String builtinCacheLang;
     private boolean initialized;
     private String active, previous, startup = LAST_USED;
     private final Set<String> favorites = new LinkedHashSet<>();
@@ -147,7 +149,7 @@ public final class Configs {
         if (initialized) return;
         initialized = true;
         readState();
-        stored = load();
+        reload();
         if (findStored(DEFAULT_ID) == null) {
             try {
                 write(new Entry(DEFAULT_ID, tr.apply("cobalmoon.profile.default"), System.currentTimeMillis(), mcVersion, loader,
@@ -195,15 +197,31 @@ public final class Configs {
         return out;
     }
 
-    /** Default and the mode profiles, in their fixed order. */
+    /** Re-reads the files; the built-in list is rebuilt on its next use. */
+    private void reload() {
+        stored = load();
+        builtinCache = null;
+    }
+
+    /**
+     * Default and the mode profiles, in their fixed order. Kept until a profile file is written: the modes not saved
+     * yet are Default plus their template, a copy of a whole configuration each, far too slow to rebuild every frame.
+     */
     public synchronized List<Entry> builtins() {
         ensure();
+        String lang = tr.apply("cobalmoon.profile.default"); // names follow the game's language
+        if (builtinCache != null && lang.equals(builtinCacheLang)) return builtinCache;
         List<Entry> out = new ArrayList<>();
         Entry def = findStored(DEFAULT_ID);
         out.add(def != null ? named(def) : virtualDefault());
         for (ProfileTemplates.Template t : ProfileTemplates.ALL) {
             Entry s = findStored(t.profileId());
             out.add(s != null ? named(s) : virtual(t));
+        }
+        out = java.util.Collections.unmodifiableList(out);
+        if (def != null) { // before Default exists the modes follow the live settings: nothing to keep
+            builtinCache = out;
+            builtinCacheLang = lang;
         }
         return out;
     }
@@ -483,7 +501,7 @@ public final class Configs {
                     DEFAULT_ID, true, null), renamed(e));
         } else if (e.builtin()) {
             Files.deleteIfExists(file(id));
-            stored = load();
+            reload();
         } else {
             if (!canReset(id)) throw new IllegalStateException("this profile does not know how it started");
             Map<String, Object> mods = copy((Map<String, Object>) e.initial().get("modules"));
@@ -504,7 +522,7 @@ public final class Configs {
         require(id);
         if (isProtected(id)) throw new IllegalStateException("Default and the mode profiles cannot be deleted");
         Files.deleteIfExists(file(id));
-        stored = load();
+        reload();
         favorites.remove(id);
         if (id.equals(startup)) startup = LAST_USED;
         if (id.equals(previous)) previous = null;
@@ -780,7 +798,7 @@ public final class Configs {
         root.put("ui", e.ui() == null ? new LinkedHashMap<>() : e.ui());
         if (e.initial() != null) root.put("initial", e.initial());
         writeFile(file(e.id()), GSON.toJson(root));
-        stored = load();
+        reload();
     }
 
     /** Temp file, then moved over the old one, so a crash mid-write never leaves a broken profile. */

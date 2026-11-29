@@ -105,6 +105,20 @@ class ProfilesTest {
     }
 
     @Test
+    void theListIsKeptUntilAProfileIsWritten() throws Exception {
+        Configs c = open();
+        c.init();
+        var first = c.builtins();
+        assertSame(first, c.builtins(), "the menu draws it every frame: it must not be rebuilt each time");
+        c.apply(Configs.DEFAULT_ID);
+        other.size.set(9.0);
+        c.saveCurrent(Configs.DEFAULT_ID);
+        assertNotSame(first, c.builtins(), "a write rebuilds it");
+        c.apply("mode-uhc");
+        assertEquals(9.0, other.size.get(), "an unsaved mode follows the Default just saved");
+    }
+
+    @Test
     void defaultAndModesAreProtected() throws Exception {
         Configs c = open();
         c.init();

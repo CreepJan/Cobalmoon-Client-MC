@@ -186,10 +186,25 @@ public final class Platform {
             var m = dev.cobalmoon.core.modules.Hitbox.get();
             if (m == null || ctx.consumers() == null) return;
             var cam = ctx.worldState().cameraRenderState.pos;
-            var type = m.translucent() ? net.minecraft.client.renderer.rendertype.RenderTypes.linesTranslucent()
-                    : net.minecraft.client.renderer.rendertype.RenderTypes.lines();
-            m.draw(ctx.matrices().last(), ctx.consumers().getBuffer(type), cam, firstPerson());
+            boolean fp = firstPerson();
+            if (m.drawsFill()) {
+                m.drawFills(ctx.matrices().last(), ctx.consumers().getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.debugQuads()), cam, fp);
+            }
+            if (m.drawsLines()) {
+                var type = m.translucent() ? net.minecraft.client.renderer.rendertype.RenderTypes.linesTranslucent()
+                        : net.minecraft.client.renderer.rendertype.RenderTypes.lines();
+                m.drawLines(ctx.matrices().last(), ctx.consumers().getBuffer(type), cam, fp);
+            }
         });
+    }
+
+    /** The camera's forward and up directions (unit vectors) into {@code out}[0..5]. */
+    public static void cameraAxes(double[] out) {
+        var c = mainCamera();
+        var f = c.forwardVector();
+        var u = c.upVector();
+        out[0] = f.x(); out[1] = f.y(); out[2] = f.z();
+        out[3] = u.x(); out[4] = u.y(); out[5] = u.z();
     }
 
     /** Damage Numbers: on 1.21.11 the camera is captured by {@code DamageCameraMixin} (no render event carries it). */
